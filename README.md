@@ -1,46 +1,163 @@
-# AOOS Workbench
+# AOOS — AI Organization Operating System
 
-> **Version:** v0.8 (Workspace Framework)  
-> **Platform:** Flutter / Linux Desktop
+> Runtime-first operating system for AI organizations.
 
-AOOS Workbench is a desktop application for managing autonomous operational objects (boards, departments, agents, projects, tasks, knowledge bases) through a unified workspace interface.
+AOOS is a desktop workbench for operating an AI organization through a single, shared **Runtime**.
+
+Instead of managing individual AI agents in isolated conversations, AOOS manages an entire organization composed of:
+
+- Board
+- Departments
+- Missions
+- Objects
+- Knowledge
+- Reports
+- Workflows
+
+Every AI operates on the same Runtime, so information flows across the organization instead of remaining trapped inside individual chat sessions.
 
 ---
 
-## Quick Start
+## Philosophy
 
-```bash
-# Install dependencies
-flutter pub get
+AOOS separates the system into two layers.
 
-# Analyze code
-flutter analyze
+### AOOS Workbench
 
-# Run tests
-flutter test
+- Open source
+- Flutter desktop
+- User interface
+- Runtime Explorer
+- Department Workspace
+- Board Workspace
 
-# Run on Linux
-flutter run -d linux
+### Runtime
+
+- Private
+- Markdown based
+- User owned
+- Organizational knowledge
+- Missions
+- Reports
+- Objects
+
+The Runtime is **not included** in this repository. This repo contains the Workbench only.
+
+---
+
+## Features
+
+- Runtime Explorer
+- Department Workspace
+- Board Workspace
+- Runtime Guard
+- Runtime Metadata
+- Runtime Relations
+- Markdown Runtime
+- Ollama Integration
+- Multi-Department Workflow
+
+---
+
+## Architecture
+
 ```
+Workbench
+      │
+      ▼
+Runtime
+      │
+ ├── Governance
+ ├── Objects
+ ├── Knowledge
+ ├── Workspace
+ ├── Interfaces
+ └── Missions
+```
+
+See [docs/Architecture.md](docs/Architecture.md) for the full architecture reference.
+
+---
+
+## Getting Started
+
+See [docs/GettingStarted.md](docs/GettingStarted.md) for prerequisites, installation, and first run.
+
+---
+
+## Tech Stack
+
+- Flutter
+- Dart
+- Linux Desktop
+- Markdown Runtime
+- Ollama
+- Local LLM
 
 ---
 
 ## Documentation
 
-| Document | Description |
-|---|---|
-| [PROJECT_MAP.md](PROJECT_MAP.md) | Physical folder structure, file responsibilities, architecture diagram |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered architecture, data flow, dependency rules, engineering rules |
-| [docs/AI_GUIDE.md](docs/AI_GUIDE.md) | AI assistant guide: inspection strategy, workflow, coding conventions, editing rules |
-
-See the documentation for:
-- Feature pages list → [PROJECT_MAP.md](PROJECT_MAP.md)
-- Keyboard shortcuts → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Project structure → [PROJECT_MAP.md](PROJECT_MAP.md)
-- Engineering rules → [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/Architecture.md](docs/Architecture.md) — Layered architecture, data flow, engineering rules
+- [docs/Runtime.md](docs/Runtime.md) — The Runtime: structure, ownership, and conventions
+- [docs/GettingStarted.md](docs/GettingStarted.md) — Install, build, and run
+- [docs/Roadmap.md](docs/Roadmap.md) — Current status and roadmap
+- [docs/FAQ.md](docs/FAQ.md) — Frequently asked questions
 
 ---
 
-## Maintenance
+## Current Status
 
-> **Whenever the project structure changes significantly, `PROJECT_MAP.md` and `docs/ARCHITECTURE.md` must be updated together.**
+**Version:** v0.x
+
+### Implemented
+
+- Runtime Explorer
+- Runtime Guard
+- Department Snapshot
+- Runtime Metadata
+- Runtime Relations
+
+### In Progress
+
+- Mission System
+- Runtime Objects
+- Board Decision Workflow
+
+---
+
+## Roadmap
+
+- Runtime Graph
+- Timeline
+- Search
+- Plugin System
+- Multi Runtime
+- Cloud Sync
+
+See [docs/Roadmap.md](docs/Roadmap.md) for details.
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines, and
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for our community standards.
+
+---
+
+## Security
+
+Report security issues to the maintainers — see [SECURITY.md](SECURITY.md).
+
+---
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+---
+
+## License
+
+[Apache 2.0](LICENSE)
