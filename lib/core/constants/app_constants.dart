@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'AOOS';
-  static const String appDescription = 'A desktop operating system for AI organizations';
+  static const String appDescription = 'AI Organization Operating System';
 
   // Layout dimensions
   static const double navigationRailWidth = 70.0;
