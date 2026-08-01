@@ -1,7 +1,7 @@
-# AOOS Workbench v0.8 — Architecture Reference
+# AOOS — Architecture Reference
 
-> **Last Updated:** 2026-07-31  
-> **Version:** v0.8 (Workspace Framework)
+> **Last Updated:** 2026-08-01  
+> **Version:** v0.x
 
 ---
 
@@ -16,7 +16,7 @@
 7. [State Management](#state-management)
 8. [Workspace Architecture](#workspace-architecture)
 9. [Runtime Engine Architecture](#runtime-engine-architecture)
-10. [Future Markdown Runtime Integration](#future-markdown-runtime-integration)
+10. [Markdown Runtime Integration](#markdown-runtime-integration)
 11. [Engineering Rules](#engineering-rules)
 
 ---
@@ -367,24 +367,26 @@ class RuntimeObject {
 
 ---
 
-## Future Markdown Runtime Integration
+## Markdown Runtime Integration
 
 ### Current State
 
 Runtime data is seeded via `RuntimeRepository.generateMockObjects()` which creates hardcoded `RuntimeObject` instances in Dart.
 
-Markdown files exist in `runtime_data/` but are not yet loaded or parsed at runtime.
+The Runtime itself is **user-owned and private**. It is not part of this repository. The Workbench connects to a Runtime folder selected by the user on their own machine.
 
 ### Planned Integration
 
 ```
-runtime_data/
-    boards/main_control_board.md
-    boards/simulation_board.md
-    departments/operations_department.md
-    projects/aoos_platform_v2.md
+Runtime Root (user-owned, outside this repository)
+    START_HERE.md
+    01_Governance/
+    02_Board/
+    04_Workspace/Departments/<Department>/
+        README.md
+        Current.md
     ...
-        ↓  (Markdown parser)
+        ↓  (Markdown parser / RuntimeLoader)
     RuntimeObject instances
         ↓  (inject into repository)
     RuntimeRepository.add()
@@ -394,10 +396,10 @@ runtime_data/
 
 ### Integration Points
 
-1. **Parser:** New module reads `.md` files from `runtime_data/`, extracts YAML front-matter and content, maps to `RuntimeObject` fields
+1. **Parser:** New module reads `.md` files from the Runtime Root, extracts YAML front-matter and content, maps to `RuntimeObject` fields
 2. **Loader:** Replaces `seedMockData()` call with file-based loading in `RuntimeManager.load()`
 3. **Schema:** Markdown front-matter defines id, type, title, status, metadata
-4. **Backward compatibility:** Falls back to mock data if `runtime_data/` is empty or unreadable
+4. **Backward compatibility:** Falls back to mock data if the Runtime Root is empty or unreadable
 
 ### What Will NOT Change
 
@@ -446,7 +448,7 @@ runtime_data/
 
 ### Documentation
 
-19. **Whenever the project structure changes significantly, `PROJECT_MAP.md` and `docs/ARCHITECTURE.md` must be updated together.** Both documents describe the same system from different angles: `PROJECT_MAP.md` focuses on physical file structure, `docs/ARCHITECTURE.md` focuses on logical design.
+19. **Whenever the project structure changes significantly, this document must be updated to reflect the new physical layout and logical design.**
 20. **Keep code comments focused on _why_, not _what_.** Obvious operations don't need comments. Complex decisions and trade-offs do.
 
 ---
@@ -463,7 +465,6 @@ runtime_data/
 | `lib/runtime/runtime_service.dart` | Primary state object |
 | `lib/runtime/runtime_manager.dart` | CRUD orchestration |
 | `lib/runtime/runtime_repository.dart` | Data store |
-| `PROJECT_MAP.md` | Physical project structure |
 
 ### Design Decisions
 
