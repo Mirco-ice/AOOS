@@ -4,7 +4,7 @@
 
 The Runtime is the single source of truth for an AOOS organization. It holds all organizational data as **Markdown files** on the user's own machine.
 
-The Runtime is **private and user-owned**. It is not part of this repository. The AOOS Workbench connects to a Runtime folder selected by the user; the repository only ships the Workbench.
+The Runtime is **private and user-owned**. It is not part of this repository. AOOS connects to a Runtime folder selected by the user; the repository only ships the Workbench.
 
 ---
 

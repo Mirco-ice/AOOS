@@ -1,12 +1,12 @@
 # Contributing to AOOS
 
-Thank you for contributing to AOOS. This guide describes how to contribute to the AOOS Workbench repository.
+Thank you for contributing to AOOS. This guide describes how to contribute to the AOOS repository.
 
 ---
 
 ## Repository Structure
 
-- **AOOS Workbench** — the open-source Flutter desktop UI in this repository
+- **AOOS** — the open-source Flutter desktop UI in this repository
 - **Runtime** — private, user-owned, Markdown-based; not part of this repository
 
 The Workbench displays the Runtime and dispatches work. The Runtime is never duplicated by the Workbench, and the Workbench never creates another Runtime.

@@ -1,8 +1,8 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'AOOS Workbench';
-  static const String appDescription = 'A desktop workbench built with Flutter';
+  static const String appName = 'AOOS';
+  static const String appDescription = 'A desktop operating system for AI organizations';
 
   // Layout dimensions
   static const double navigationRailWidth = 70.0;

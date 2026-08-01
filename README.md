@@ -22,7 +22,7 @@ Every AI operates on the same Runtime, so information flows across the organizat
 
 AOOS separates the system into two layers.
 
-### AOOS Workbench
+### AOOS
 
 - Open source
 - Flutter desktop
@@ -41,7 +41,7 @@ AOOS separates the system into two layers.
 - Reports
 - Objects
 
-The Runtime is **not included** in this repository. This repo contains the Workbench only.
+The Runtime is **not included** in this repository. This repo contains AOOS only.
 
 ---
 

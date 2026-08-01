@@ -23,7 +23,7 @@
 
 ## Overall Architecture
 
-AOOS Workbench follows a **layered architecture** with strict one-way dependencies:
+AOOS follows a **layered architecture** with strict one-way dependencies:
 
 ```
 ┌─────────────────────────────────────────┐
@@ -232,7 +232,7 @@ The `RuntimeRepository` implements the **Repository Pattern**:
 
 ### Approach: Provider (ChangeNotifier pattern)
 
-AOOS Workbench uses the **Provider** package with the ChangeNotifier pattern for state management.
+AOOS uses the **Provider** package with the ChangeNotifier pattern for state management.
 
 ### State objects
 

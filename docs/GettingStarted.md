@@ -2,7 +2,7 @@
 
 > **Last Updated:** 2026-08-01
 
-This guide walks you through prerequisites, building, running, and testing the AOOS Workbench.
+This guide walks you through prerequisites, building, running, and testing AOOS.
 
 ---
 

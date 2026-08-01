@@ -13,6 +13,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     // Verify that the app title is displayed.
-    expect(find.text('AOOS Workbench'), findsOneWidget);
+    expect(find.text('AOOS'), findsOneWidget);
   });
 }
