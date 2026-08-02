@@ -15,7 +15,7 @@ import '../services/runtime_folder_service.dart';
 /// Conversation tab for that Department.
 class ConversationListPanel extends StatelessWidget {
   final VoidCallback onOpenBoard;
-  final void Function(String department, String title) onOpenConversation;
+  final void Function(String department) onOpenConversation;
   final void Function(File file) onOpenDocument;
 
   /// Collapses the sidebar into a narrow rail. Optional: when null the panel
@@ -165,10 +165,13 @@ class ConversationListPanel extends StatelessWidget {
                           _ConversationTile(
                             title:
                                 '${_stripExtension(item.$2.name)} · ${item.$1}',
-                            onTap: () => onOpenConversation(
-                              item.$1,
-                              _stripExtension(item.$2.name),
-                            ),
+                            onTap: () {
+                              // D3: keep the sidebar's "current" department in
+                              // sync so a new conversation (+ tab) follows it.
+                              RuntimeFolderService.instance
+                                  .selectDepartment(item.$1);
+                              onOpenConversation(item.$1);
+                            },
                           ),
                         const Divider(height: 1),
                       ],
@@ -218,10 +221,11 @@ class ConversationListPanel extends StatelessWidget {
                           for (final report in _reportsFor(service, name))
                             _ConversationTile(
                               title: _stripExtension(report.name),
-                              onTap: () => onOpenConversation(
-                                name,
-                                _stripExtension(report.name),
-                              ),
+                              onTap: () {
+                                RuntimeFolderService.instance
+                                    .selectDepartment(name);
+                                onOpenConversation(name);
+                              },
                             ),
                         ],
                     ],

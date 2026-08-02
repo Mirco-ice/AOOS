@@ -85,11 +85,12 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     ));
   }
 
-  /// A Conversation for [department], titled by the conversation (report) id.
-  void _openConversation(String department, String title) {
+  /// A Conversation tab for [department], titled by the department name (M3).
+  /// Opening any report of a department switches to that department's tab.
+  void _openConversation(String department) {
     _openTab(WorkspaceTabInfo(
       id: 'conversation:$department',
-      title: title,
+      title: department,
       kind: WorkspaceTabKind.conversation,
       department: department,
     ));
@@ -105,14 +106,21 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     ));
   }
 
-  /// Adds a new empty Conversation tab.
+  /// Adds a new Conversation tab.
+  ///
+  /// D3: it follows the currently selected sidebar Department — pinned to it
+  /// and titled by it. With no department selected it is a generic
+  /// 'New Conversation' tab that follows the global selection.
   void _addConversationTab() {
     setState(() {
       final t = LocalizationService.instance.t;
+      final dept = RuntimeFolderService.instance.selectedDepartment;
+      final pinned = dept != null && dept.isNotEmpty;
       _tabs.add(WorkspaceTabInfo(
         id: 'conversation:new:${DateTime.now().microsecondsSinceEpoch}',
-        title: t('new_conversation'),
+        title: pinned ? dept : t('new_conversation'),
         kind: WorkspaceTabKind.conversation,
+        department: pinned ? dept : null,
       ));
       _activeIndex = _tabs.length - 1;
     });

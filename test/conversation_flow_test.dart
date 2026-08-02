@@ -7,6 +7,7 @@ import 'package:aoos_workbench/app.dart';
 import 'package:aoos_workbench/shared/localization/localization_service.dart';
 import 'package:aoos_workbench/shared/services/markdown_preview_service.dart';
 import 'package:aoos_workbench/shared/services/runtime_folder_service.dart';
+import 'package:aoos_workbench/shared/widgets/workspace_tabs.dart';
 
 void main() {
   testWidgets('PR39 conversation-first flow', (WidgetTester tester) async {
@@ -100,10 +101,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Recent', skipOffstage: false), findsOneWidget);
 
-    // 2) Open another tab via the "+" button.
+    // 2) The "+" button opens a new conversation tab for the currently
+    // selected Product department (D3) — a second Product conversation tab.
     await tester.tap(find.byIcon(Icons.add));
     await tester.pump();
-    expect(find.text('New Conversation'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceTabBar),
+        matching: find.text('Product'),
+      ),
+      findsNWidgets(2),
+    );
 
     // 3) Single-click README.md in the explorer previews on the right.
     await tester.runAsync(() async {

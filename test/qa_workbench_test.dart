@@ -126,36 +126,48 @@ void main() {
     RuntimeFolderService.instance.setRootForTest(root.path);
     await tester.pump();
 
-    // Open the PR38 conversation.
+    // Open the PR38 conversation: its tab is titled by the department (M3).
     await tester.tap(find.text('PR38').first);
     await tester.pump();
     expect(
       find.descendant(
         of: find.byType(WorkspaceTabBar),
-        matching: find.text('PR38'),
+        matching: find.text('Product'),
       ),
       findsOneWidget,
     );
 
-    // The + button creates a New Conversation tab.
+    // The + button creates a new conversation for the selected department.
     await tester.tap(find.byIcon(Icons.add));
     await tester.pump();
-    expect(find.text('New Conversation'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceTabBar),
+        matching: find.text('Product'),
+      ),
+      findsNWidgets(2),
+    );
 
-    // Close the active New Conversation tab via its close icon.
+    // Close the active (new) conversation tab via its close icon.
     final closeIcons = find.descendant(
       of: find.byType(WorkspaceTabBar),
       matching: find.byIcon(Icons.close),
     );
     await tester.tap(closeIcons.last);
     await tester.pump();
-    expect(find.text('New Conversation'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceTabBar),
+        matching: find.text('Product'),
+      ),
+      findsOneWidget,
+    );
 
-    // Switch back to the PR38 tab; its conversation is preserved.
+    // Switch back to the Product conversation; its workspace is preserved.
     await tester.tap(
       find.descendant(
         of: find.byType(WorkspaceTabBar),
-        matching: find.text('PR38'),
+        matching: find.text('Product'),
       ),
     );
     await tester.pump();
@@ -418,9 +430,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 2500));
     await tester.pump();
 
-    // Ctrl+N opens a new conversation tab.
+    // Ctrl+N opens a new conversation tab for the selected department (D3).
     await sendShortcut(tester, LogicalKeyboardKey.keyN);
-    expect(find.text('New Conversation'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(WorkspaceTabBar),
+        matching: find.text('Product'),
+      ),
+      findsNWidgets(2),
+    );
   });
 
   test('QA-Perf: RuntimeLoader load time on a large Runtime', () async {
