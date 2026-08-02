@@ -47,7 +47,8 @@ Rule: one feature = one commit. After each commit: this file is updated,
       Reuses the existing `WorkspaceKeyboardHandler`/`CommandManager`.
 - [x] Sidebar collapse toggle + default 25/50/25 layout ratio
 - [x] Drag-to-reorder tabs (ReorderableListView, active tab follows)
-- [ ] Performance verification — pending
+- [x] Performance: `MarkdownView` memoizes parsed spans per text/theme so
+      streamed tokens and rebuilds do not re-parse unchanged content.
 
 ## Final
 

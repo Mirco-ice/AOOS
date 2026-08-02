@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 /// The output is plain `Text.rich`, so no network, no HTML and no WebView is
 /// involved. Rendering is per-line and cheap enough to run on every streamed
 /// token.
-class MarkdownView extends StatelessWidget {
+class MarkdownView extends StatefulWidget {
   final String text;
 
   /// Base text style for body content.
@@ -21,13 +21,39 @@ class MarkdownView extends StatelessWidget {
   const MarkdownView({super.key, required this.text, this.style});
 
   @override
+  State<MarkdownView> createState() => _MarkdownViewState();
+}
+
+class _MarkdownViewState extends State<MarkdownView> {
+  List<InlineSpan>? _spans;
+  ThemeData? _theme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final theme = Theme.of(context);
+    if (_theme != theme) {
+      _theme = theme;
+      _spans = _parse(widget.text, _bodyStyle(theme), theme);
+    }
+  }
+
+  @override
+  void didUpdateWidget(MarkdownView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text || oldWidget.style != widget.style) {
+      _spans = _parse(widget.text, _bodyStyle(Theme.of(context)), _theme!);
+    }
+  }
+
+  TextStyle _bodyStyle(ThemeData theme) =>
+      widget.style ?? theme.textTheme.bodySmall!;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final body = style ?? theme.textTheme.bodySmall!;
-    final spans = _parse(text, body, theme);
-
     return SelectableText.rich(
-      TextSpan(style: body, children: spans),
+      TextSpan(style: _bodyStyle(theme), children: _spans),
     );
   }
 
