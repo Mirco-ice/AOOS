@@ -3,7 +3,7 @@
 ## Reporting a Vulnerability
 
 AOOS takes security seriously. If you discover a security vulnerability in the
-AOOS Workbench, please report it privately instead of opening a public issue.
+AOOS, please report it privately instead of opening a public issue.
 
 Please email the maintainers with a description of the vulnerability, the
 affected version(s), and reproduction steps if available. Do not include
@@ -17,7 +17,7 @@ remediate before disclosing the vulnerability publicly.
 
 ## Scope
 
-This policy applies to the AOOS Workbench repository (Flutter/Dart source code,
+This policy applies to the AOOS repository (Flutter/Dart source code,
 assets, and build configuration).
 
 ### Out of Scope

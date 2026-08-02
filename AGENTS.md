@@ -58,6 +58,6 @@ Agent
 
 ## Product Goal
 
-The goal of AOOS Workbench is not to build another Runtime.
+The goal of AOOS is not to build another Runtime.
 
 The goal is to allow the chairman to dispatch work to any department in less than 30 seconds and receive a Markdown report automatically.
