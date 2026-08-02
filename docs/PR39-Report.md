@@ -44,6 +44,6 @@ Tabs stay alive via `IndexedStack`: switch away and back and the conversation hi
 
 ## Commit
 
-`<TBD>` PR39: Conversation-first Workbench
+`5461509` PR39: Conversation-first Workbench
 
 Task complete — stopping here per constitution.
