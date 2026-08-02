@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../framework/command_manager.dart';
 import '../framework/keyboard_handler.dart';
 import '../localization/localization_service.dart';
+import '../services/runtime_folder_service.dart';
+import '../services/runtime_loader_service.dart';
 import '../widgets/board_workspace.dart';
 import '../widgets/conversation_list_panel.dart';
 import '../widgets/custom_app_bar.dart';
@@ -134,7 +136,13 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       id: CommandIds.refresh,
       label: t('refresh'),
       icon: Icons.refresh,
-      onExecute: () {},
+      onExecute: _refreshRuntime,
+    ));
+    _commandManager.register(WorkspaceCommand(
+      id: CommandIds.newObject,
+      label: t('new_conversation'),
+      icon: Icons.add,
+      onExecute: _addConversationTab,
     ));
     _commandManager.register(WorkspaceCommand(
       id: CommandIds.search,
@@ -148,6 +156,14 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       icon: Icons.close,
       onExecute: () {},
     ));
+  }
+
+  /// Re-lists the Runtime: reloads the index when a Runtime is open so the
+  /// Explorer and sidebar pick up any filesystem changes.
+  void _refreshRuntime() {
+    final root = RuntimeFolderService.instance.rootPath;
+    if (root == null || root.isEmpty) return;
+    RuntimeLoaderService.instance.load(root);
   }
 
   @override

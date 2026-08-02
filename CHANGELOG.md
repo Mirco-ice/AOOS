@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   showing the parsed metadata of the selected Runtime Object.
 - Recent conversations: the sidebar lists the most recently modified reports
   across every Department (derived from on-disk times).
+- Keyboard shortcuts: Ctrl+N opens a new Conversation tab, Ctrl+R re-lists the
+  Runtime, Ctrl+Enter dispatches the task from the prompt area.
 
 ---
 

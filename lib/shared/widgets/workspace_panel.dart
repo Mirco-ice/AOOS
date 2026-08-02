@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../localization/localization_service.dart';
 import '../models/mission.dart';
 import '../services/markdown_preview_service.dart';
@@ -600,16 +601,30 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
-            controller: _inputController,
-            minLines: 4,
-            maxLines: 8,
-            decoration: InputDecoration(
-              hintText: t('type_message_hint'),
-              border: const OutlineInputBorder(),
-              alignLabelWithHint: true,
+          Focus(
+            autofocus: false,
+            onKeyEvent: (node, event) {
+              // Ctrl+Enter dispatches the task immediately. Plain Enter keeps
+              // its default newline behaviour in the multi-line field.
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.enter &&
+                  HardwareKeyboard.instance.isControlPressed) {
+                _handleExecute();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: TextField(
+              controller: _inputController,
+              minLines: 4,
+              maxLines: 8,
+              decoration: InputDecoration(
+                hintText: t('type_message_hint'),
+                border: const OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+              textAlignVertical: TextAlignVertical.top,
             ),
-            textAlignVertical: TextAlignVertical.top,
           ),
           const SizedBox(height: 8),
           if (_done)
