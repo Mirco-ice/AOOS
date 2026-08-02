@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../localization/localization_service.dart';
-import 'markdown_view.dart';
 
 /// A single message in a conversation history.
 class ConversationEntry {
@@ -13,6 +12,9 @@ class ConversationEntry {
 
 /// A chat-style message bubble shared by the Department and the Board
 /// conversations.
+///
+/// Messages are chat bubbles: plain selectable text on both sides. A Markdown
+/// document is never rendered inside a conversation.
 class ConversationBubble extends StatelessWidget {
   final bool fromUser;
   final String text;
@@ -36,9 +38,7 @@ class ConversationBubble extends StatelessWidget {
               : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: fromUser
-            ? SelectableText(displayText, style: theme.textTheme.bodySmall)
-            : MarkdownView(text: displayText),
+        child: SelectableText(displayText, style: theme.textTheme.bodySmall),
       ),
     );
   }

@@ -50,6 +50,19 @@ Rule: one feature = one commit. After each commit: this file is updated,
 - [x] Performance: `MarkdownView` memoizes parsed spans per text/theme so
       streamed tokens and rebuilds do not re-parse unchanged content.
 
+## UX Correction (PR49) — Conversation-First Workbench
+
+- [x] Center panel is conversation-only: a completed agent run arrives as a
+      chat bubble with a report attachment card (`📄 <report>` + Preview/Open).
+      The Markdown body is never rendered inside the conversation.
+- [x] Markdown Preview moved to the right column (Explorer → Preview →
+      Properties); Document tabs remain the other allowed Markdown surface.
+- [x] Board conversation bubbles render plain chat text (no `MarkdownView`).
+- [x] `RuntimeWriter.prepareReportFile`: the report file is resolved when the
+      run completes so the attachment renders immediately; the background
+      auto-save writes to that exact file.
+- [x] Conversation flow test updated to assert the attachment-card UX.
+
 ## Final
 
 - [x] `flutter analyze` clean, `flutter test` green, `flutter build linux --release` OK

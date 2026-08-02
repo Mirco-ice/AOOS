@@ -68,10 +68,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Working'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 3000));
-    expect(
-      find.textContaining('AOOS Mock Agent', findRichText: true),
-      findsOneWidget,
-    );
+    await tester.pump();
+
+    // The completed run becomes a chat bubble with a report attachment card.
+    // The Markdown body itself is never rendered inside the conversation.
+    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('Open'), findsOneWidget);
 
     // Auto-save: the completed run is written back to the Runtime Reports
     // folder and the sidebar picks it up.
@@ -117,15 +119,15 @@ void main() {
     await tester.pump();
 
     // The tab switched back to the pinned Product conversation and the
-    // earlier run is still there.
+    // earlier run is still there as a report attachment card.
     expect(find.text('Product'), findsWidgets);
     expect(find.text('Done'), findsOneWidget);
     expect(
-      find.textContaining(
-        'AOOS Mock Agent',
-        skipOffstage: false,
-        findRichText: true,
-      ),
+      find.text('Preview', skipOffstage: false),
+      findsWidgets,
+    );
+    expect(
+      find.text('Open', skipOffstage: false),
       findsWidgets,
     );
 

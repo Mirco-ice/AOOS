@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/localization_service.dart';
@@ -9,7 +11,6 @@ import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_loader.dart';
 import '../services/runtime_writer.dart';
-import 'markdown_view.dart';
 
 /// CENTER panel: Conversation Workspace (primary).
 /// The chairman communicates with the Agent here, like a chat interface.
@@ -23,11 +24,15 @@ import 'markdown_view.dart';
 /// department (a Conversation tab); otherwise it follows the global
 /// RuntimeFolderService selection.
 class WorkspacePanel extends StatefulWidget {
-  const WorkspacePanel({super.key, this.department});
+  const WorkspacePanel({super.key, this.department, this.onOpenDocument});
 
   /// Pins this panel to a specific Department, ignoring global selection
   /// changes. Null means "follow the global selection".
   final String? department;
+
+  /// Opens a saved report in a dedicated Document tab (double-click-like
+  /// behaviour, driven by the report attachment's [Open] action).
+  final ValueChanged<File>? onOpenDocument;
 
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
@@ -54,14 +59,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   /// clobber a newer execution.
   int _runToken = 0;
 
-  /// Relative path of the last report written back to Runtime, if any.
-  String _savedReportPath = '';
-
   /// Whether the last execution used the real Ollama server.
   bool _usedRealAgent = false;
-
-  // Markdown Preview collapsed by default. Opening a Markdown re-expands it.
-  bool _previewExpanded = false;
 
   @override
   void initState() {
@@ -71,7 +70,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     _selectedDepartment =
         widget.department ?? RuntimeFolderService.instance.selectedDepartment;
     RuntimeFolderService.instance.addListener(_onRuntimeFolderChanged);
-    MarkdownPreviewService.instance.addListener(_onPreviewChanged);
     _loadModels();
   }
 
@@ -98,20 +96,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     });
   }
 
-  /// The Markdown Preview auto-expands when a document is opened and
-  /// auto-collapses when it is closed. Manual collapses stay untouched.
-  void _onPreviewChanged() {
-    if (!mounted) return;
-    final expanded = MarkdownPreviewService.instance.selectedFile != null;
-    if (expanded != _previewExpanded) {
-      setState(() => _previewExpanded = expanded);
-    }
-  }
-
   @override
   void dispose() {
     RuntimeFolderService.instance.removeListener(_onRuntimeFolderChanged);
-    MarkdownPreviewService.instance.removeListener(_onPreviewChanged);
     _inputController.dispose();
     super.dispose();
   }
@@ -177,39 +164,41 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     );
   }
 
-  /// Freezes a completed run into the conversation history and, when a
-  /// Runtime is open, auto-saves the report back to Runtime through the
-  /// [RuntimeWriter]. Saving is automatic: the chairman never has to press
-  /// Save to persist a completed report.
+  /// Freezes a completed run into the conversation history and saves the
+  /// report back to Runtime through the [RuntimeWriter].
+  ///
+  /// The report file is resolved up front so the agent bubble can present the
+  /// attachment card immediately; the background save writes to that exact
+  /// file. Saving is automatic: the chairman never has to press Save.
   void _finishRun({
     required String department,
     required String markdown,
   }) {
     if (!mounted) return;
+    final report = RuntimeWriter().prepareReportFile(department);
     setState(() {
-      _entries.add(_ConversationEntry.agent(markdown));
+      _entries.add(_ConversationEntry.agent(markdown, reportFile: report));
       _awaitingAgent = false;
       _done = true;
       _streamingText = '';
     });
-    // Auto-save to Runtime (best effort; the report already lives in the
-    // conversation history even when no Runtime is selected).
-    _autoSave(department: department, markdown: markdown);
+    _autoSave(department: department, markdown: markdown, report: report);
   }
 
-  /// Persists [markdown] to the Runtime as a timestamped report via
-  /// [RuntimeWriter]. A successful save updates [RuntimeFolderService] and
-  /// [MarkdownPreviewService] so the Explorer and the preview reflect it.
+  /// Persists [markdown] to [report] (the file already attached to the
+  /// conversation bubble). Best effort: when no Runtime is open there is no
+  /// file and the report simply stays in the conversation history.
   Future<void> _autoSave({
     required String department,
     required String markdown,
+    File? report,
   }) async {
-    final savedPath = await RuntimeWriter().write(
+    if (report == null) return;
+    await RuntimeWriter().write(
       department: department,
       markdown: markdown,
+      target: report,
     );
-    if (!mounted) return;
-    setState(() => _savedReportPath = savedPath ?? '');
   }
 
   void _handleExecute() {
@@ -237,7 +226,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       _awaitingAgent = true;
       _done = false;
       _streamingText = '';
-      _savedReportPath = '';
       _usedRealAgent = _selectedModel != null;
     });
     _inputController.clear();
@@ -285,9 +273,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               RuntimeFolderService.instance.departments,
             ),
           ),
-          const Divider(height: 1),
-          // Markdown Preview: read-only document browser preview
-          _buildMarkdownPreview(theme),
           const Divider(height: 1),
           // Middle: conversation history
           Expanded(child: _buildConversation(theme)),
@@ -476,88 +461,12 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   }
 
 
-  /// Read-only Markdown Preview.
-  ///
-  /// Shows the document opened from the Runtime Explorer as plain, selectable
-  /// Markdown text. No editing, no HTML rendering, no WebView, no AI.
-  Widget _buildMarkdownPreview(ThemeData theme) {
-    return ListenableBuilder(
-      listenable: MarkdownPreviewService.instance,
-      builder: (context, _) {
-        final service = MarkdownPreviewService.instance;
-        final t = LocalizationService.instance.t;
-        final file = service.selectedFile;
-
-        final Widget body;
-        if (file == null) {
-          body = Text(
-            t('no_document_selected'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-        } else if (service.isLoading) {
-          body = Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Text(t('loading')),
-          );
-        } else {
-          body = SizedBox(
-            height: 180,
-            child: SingleChildScrollView(
-              child: SelectableText(
-                service.content.isEmpty
-                    ? t('empty_document')
-                    : service.content,
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          );
-        }
-
-        return _CollapsibleSection(
-          title: t('markdown_preview'),
-          icon: Icons.description_outlined,
-          expanded: _previewExpanded,
-          onToggle: () => setState(() => _previewExpanded = !_previewExpanded),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (file != null) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          file.uri.pathSegments.last,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: service.clear,
-                        icon: const Icon(Icons.close, size: 16),
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t('close_preview'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                ],
-                body,
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   /// Conversation history, newest at the bottom.
+  ///
+  /// Agent completions are chat bubbles: a streaming run shows progress text,
+  /// and a completed run that was saved to Runtime becomes a report
+  /// attachment card. The Markdown document itself is never rendered inside
+  /// the conversation — it is previewed on the right or opened in a tab.
   Widget _buildConversation(ThemeData theme) {
     final t = LocalizationService.instance.t;
     final children = <Widget>[
@@ -576,7 +485,17 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       if (_awaitingAgent)
         _MessageBubble(fromUser: false, text: _streamingText),
       for (final entry in _entries.reversed)
-        _MessageBubble(fromUser: entry.fromUser, text: entry.text),
+        _MessageBubble(
+          fromUser: entry.fromUser,
+          text: entry.text,
+          reportFile: entry.reportFile,
+          onPreview: entry.reportFile == null
+              ? null
+              : () => _previewReport(entry.reportFile!),
+          onOpen: entry.reportFile == null
+              ? null
+              : () => _openReport(entry.reportFile!),
+        ),
     ];
 
     return ListView(
@@ -584,6 +503,16 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       padding: const EdgeInsets.all(12.0),
       children: children,
     );
+  }
+
+  /// Opens [file] in the right-hand Markdown Preview panel.
+  void _previewReport(File file) {
+    MarkdownPreviewService.instance.open(file);
+  }
+
+  /// Opens [file] in a dedicated Document tab.
+  void _openReport(File file) {
+    widget.onOpenDocument?.call(file);
   }
 
   /// Bottom input area with large input box, Execute and Stop buttons.
@@ -672,96 +601,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               ),
             ],
           ),
-          if (_savedReportPath.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6.0),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.description_outlined,
-                    size: 14,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _savedReportPath,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A collapsible panel header with an optional body.
-///
-/// Collapsed shows only the title row; expanded renders the [child] below it.
-/// The chevron indicates the current state (▼ expanded / ▶ collapsed).
-class _CollapsibleSection extends StatelessWidget {
-  final String title;
-  final bool expanded;
-  final VoidCallback onToggle;
-  final Widget child;
-  final IconData? icon;
-
-  const _CollapsibleSection({
-    required this.title,
-    required this.expanded,
-    required this.onToggle,
-    required this.child,
-    this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      color: theme.colorScheme.surfaceContainerLow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-              child: Row(
-                children: [
-                  Icon(
-                    expanded ? Icons.expand_more : Icons.chevron_right,
-                    size: 18,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  if (icon != null) ...[
-                    const SizedBox(width: 4),
-                    Icon(
-                      icon,
-                      size: 14,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                  const SizedBox(width: 6),
-                  Text(
-                    title,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (expanded) child,
         ],
       ),
     );
@@ -806,26 +645,65 @@ class _MissionField extends StatelessWidget {
 }
 
 /// A single message in the conversation history.
+///
+/// [reportFile] is set once a completed agent run has been auto-saved back to
+/// Runtime; it turns the bubble into a report attachment card.
 class _ConversationEntry {
   final bool fromUser;
   final String text;
+  File? reportFile;
 
-  const _ConversationEntry.user(this.text) : fromUser = true;
-  const _ConversationEntry.agent(this.text) : fromUser = false;
+  _ConversationEntry.user(this.text) : fromUser = true;
+  _ConversationEntry.agent(this.text, {this.reportFile}) : fromUser = false;
 }
 
 /// A chat-style message bubble.
+///
+/// User messages are plain selectable text. Agent messages are chat bubbles:
+/// while streaming they show the progress text, and a completed run that was
+/// saved to Runtime is presented as a report attachment card. The Markdown
+/// document itself is never rendered here.
 class _MessageBubble extends StatelessWidget {
   final bool fromUser;
   final String text;
 
-  const _MessageBubble({required this.fromUser, required this.text});
+  /// The saved report file, when this agent message is a completed run.
+  final File? reportFile;
+  final VoidCallback? onPreview;
+  final VoidCallback? onOpen;
+
+  const _MessageBubble({
+    required this.fromUser,
+    required this.text,
+    this.reportFile,
+    this.onPreview,
+    this.onOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final displayText =
-        text.isEmpty ? LocalizationService.instance.t('working') : text;
+    final t = LocalizationService.instance.t;
+
+    final Widget content;
+    if (fromUser) {
+      content = SelectableText(
+        text.isEmpty ? t('empty_task') : text,
+        style: theme.textTheme.bodySmall,
+      );
+    } else if (reportFile != null) {
+      content = _ReportAttachment(
+        file: reportFile!,
+        onPreview: onPreview,
+        onOpen: onOpen,
+      );
+    } else {
+      content = SelectableText(
+        text.isEmpty ? t('working') : text,
+        style: theme.textTheme.bodySmall,
+      );
+    }
+
     return Align(
       alignment: fromUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -838,10 +716,72 @@ class _MessageBubble extends StatelessWidget {
               : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: fromUser
-            ? SelectableText(displayText, style: theme.textTheme.bodySmall)
-            : MarkdownView(text: displayText),
+        child: content,
       ),
+    );
+  }
+}
+
+/// A report attachment card inside an agent chat bubble: the report filename
+/// with [Preview] (right-hand panel) and [Open] (document tab) actions.
+class _ReportAttachment extends StatelessWidget {
+  final File file;
+  final VoidCallback? onPreview;
+  final VoidCallback? onOpen;
+
+  const _ReportAttachment({
+    required this.file,
+    this.onPreview,
+    this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = LocalizationService.instance.t;
+    final name = file.path.split(RegExp(r'[/\\]')).last;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.description_outlined,
+              size: 16,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                name,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OutlinedButton.icon(
+              onPressed: onPreview,
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+              label: Text(t('preview')),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: onOpen,
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: Text(t('open')),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -11,6 +11,7 @@ import '../widgets/conversation_list_panel.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/custom_status_bar.dart';
 import '../widgets/runtime_explorer.dart';
+import '../widgets/runtime_preview_panel.dart';
 import '../widgets/runtime_properties_panel.dart';
 import '../widgets/workspace_panel.dart';
 import '../widgets/workspace_tabs.dart';
@@ -275,6 +276,8 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                           children: [
                             Expanded(child: RuntimeExplorer(onOpenInTab: _openDocument)),
                             const Divider(height: 1),
+                            const RuntimePreviewPanel(),
+                            const Divider(height: 1),
                             const RuntimePropertiesPanel(),
                           ],
                         ),
@@ -298,7 +301,10 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       case WorkspaceTabKind.board:
         return const BoardWorkspace();
       case WorkspaceTabKind.conversation:
-        return WorkspacePanel(department: tab.department);
+        return WorkspacePanel(
+          department: tab.department,
+          onOpenDocument: _openDocument,
+        );
       case WorkspaceTabKind.document:
         return DocumentTab(file: tab.file!);
     }
