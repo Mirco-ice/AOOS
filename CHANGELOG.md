@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocks, lists, checklists and tables. No new dependency.
 - Properties panel: the right column now has Explorer + Properties regions,
   showing the parsed metadata of the selected Runtime Object.
+- Recent conversations: the sidebar lists the most recently modified reports
+  across every Department (derived from on-disk times).
 
 ---
 

@@ -35,6 +35,8 @@ Rule: one feature = one commit. After each commit: this file is updated,
 - [x] Model selector in the Workspace selector bar (`OllamaAdapter.fetchModels`)
 - [x] Properties panel (right column, `RuntimePropertiesPanel` — parses the
       selected object's metadata via `RuntimeMetadataService`)
+- [x] Recent conversations in the sidebar (most recently modified reports
+      across Departments, derived from on-disk times)
 - [ ] Conversation status indicators — pending
 - [ ] Recent conversations / session restore — pending
 

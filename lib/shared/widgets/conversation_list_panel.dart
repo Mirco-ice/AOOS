@@ -59,6 +59,30 @@ class ConversationListPanel extends StatelessWidget {
         .toList();
   }
 
+  /// The most recent Markdown reports across every Department, newest first.
+  ///
+  /// "Recent" is derived from the on-disk modified time of each report, so the
+  /// list always reflects the Runtime. Used by the Recent section of the
+  /// sidebar. Empty when no Runtime is open.
+  List<(String department, RuntimeFolderEntry entry)> _recentReports(
+    RuntimeFolderService service,
+  ) {
+    final root = service.rootPath;
+    if (root == null || root.isEmpty) return const [];
+    final items = <(String, RuntimeFolderEntry)>[];
+    for (final dept in service.departments) {
+      for (final report in _reportsFor(service, dept)) {
+        items.add((dept, report));
+      }
+    }
+    items.sort((a, b) {
+      final ta = File(a.$2.path).lastModifiedSync();
+      final tb = File(b.$2.path).lastModifiedSync();
+      return tb.compareTo(ta);
+    });
+    return items.take(5).toList();
+  }
+
   /// Markdown documents under `<root>/01_Governance/02_Board/`.
   List<RuntimeFolderEntry> _boardDocuments(RuntimeFolderService service) {
     final root = service.rootPath;
@@ -83,6 +107,7 @@ class ConversationListPanel extends StatelessWidget {
         final service = RuntimeFolderService.instance;
         final departments = service.departments;
         final boardDocs = _boardDocuments(service);
+        final recent = _recentReports(service);
 
         return Container(
           color: theme.colorScheme.surfaceDim,
@@ -119,6 +144,22 @@ class ConversationListPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (recent.isNotEmpty) ...[
+                        _GroupHeader(
+                          glyph: '🕘',
+                          title: t('recent'),
+                        ),
+                        for (final item in recent)
+                          _ConversationTile(
+                            title:
+                                '${_stripExtension(item.$2.name)} · ${item.$1}',
+                            onTap: () => onOpenConversation(
+                              item.$1,
+                              _stripExtension(item.$2.name),
+                            ),
+                          ),
+                        const Divider(height: 1),
+                      ],
                       _GroupHeader(
                         glyph: _departmentGlyph('board'),
                         title: t('board'),
