@@ -33,10 +33,11 @@ class MockAgentAdapter implements AgentAdapter {
     required String task,
   }) {
     final title = task.trim().isEmpty ? 'Dispatched task' : task.trim();
+    final id = 'PR-${_timestamp(DateTime.now())}';
     return [
       '---',
       'ObjectType: Report',
-      'ID: PR-20260801-000000',
+      'ID: $id',
       'Department: $department',
       '---',
       '',
@@ -64,5 +65,17 @@ class MockAgentAdapter implements AgentAdapter {
       '- Save the report back to Runtime.',
       '',
     ].join('\n');
+  }
+
+  /// Returns a `YYYYMMDD-HHMMSS` timestamp so every generated report carries a
+  /// unique ID.
+  static String _timestamp(DateTime now) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${now.year}'
+        '${two(now.month)}'
+        '${two(now.day)}-'
+        '${two(now.hour)}'
+        '${two(now.minute)}'
+        '${two(now.second)}';
   }
 }

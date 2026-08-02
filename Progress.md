@@ -1,0 +1,48 @@
+# AOOS Workbench v1.0 — Progress
+
+Tracks the full implementation of SPEC-001 (AOOS Workbench v1.0).
+SPEC-001 is the single source of truth: `04_Workspace/Departments/Product/00_Planning/SPEC-001_AOOS_Workbench_v1.0.md`.
+Gap analysis and the PR-by-PR roadmap live in `docs/PR39_vs_SPEC001.md` and `docs/SPEC001_Roadmap.md`.
+
+Rule: one feature = one commit. After each commit: this file is updated,
+`CHANGELOG.md` gains an entry, `flutter analyze` stays green.
+
+## Phase 1 — Conversation Sidebar, Tabs, Workspace, Prompt, Streaming Output
+
+- [x] Conversation Sidebar (left, grouped by Department) — from PR39
+- [x] Conversation Tabs (browser-style `Board │ <dept> │ +`, state preserved per tab) — from PR39
+- [x] Workspace (center conversation area) — from PR39
+- [x] Prompt area (large multi-line input) — from PR39
+- [x] Streaming Output — real `OllamaAdapter` streaming now wired into the Workspace
+      (Model selector + Runtime boot context); mock remains the fallback when no
+      model is available.
+
+## Phase 2 — Markdown Rendering, Preview, Explorer Integration, Auto Save, Incremental Refresh
+
+- [x] Auto Save: every completed run is written back to Runtime via `RuntimeWriter`
+      as a timestamped report under `Reports/` (no manual Save step).
+- [x] Explorer Incremental Refresh: a successful save selects + previews the new
+      report through `RuntimeFolderService`/`MarkdownPreviewService`, so the
+      Explorer tree and sidebar re-list automatically.
+- [x] Mock agent now emits a unique `PR-<timestamp>` ID (was hardcoded).
+- [ ] Markdown rendering in conversation bubbles (headings/bold/code/lists) — pending
+- [ ] Markdown Preview rendering — pending
+
+## Phase 3 — Model Selector, Properties Panel, Status, Recent, Session Restore
+
+- [x] Model selector in the Workspace selector bar (`OllamaAdapter.fetchModels`)
+- [ ] Properties panel (right column) — pending
+- [ ] Conversation status indicators — pending
+- [ ] Recent conversations / session restore — pending
+
+## Phase 4 — Shortcuts, Context Menu, Drag Tabs, Collapse Sidebar, Performance
+
+- [ ] Keyboard shortcuts wired (Ctrl+Enter, Ctrl+T, …) — pending
+- [ ] Sidebar collapse toggle + 25/50/25 layout — pending
+- [ ] Drag-to-reorder tabs — pending
+- [ ] Performance verification — pending
+
+## Final
+
+- [ ] `flutter analyze` clean, `flutter test` green, `flutter build linux --release` OK
+- [ ] Report completion vs the ~90% SPEC-001 target

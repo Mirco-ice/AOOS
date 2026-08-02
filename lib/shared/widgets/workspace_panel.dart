@@ -4,7 +4,10 @@ import '../models/mission.dart';
 import '../services/markdown_preview_service.dart';
 import '../services/mission_service.dart';
 import '../services/mock_agent_adapter.dart';
+import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
+import '../services/runtime_loader.dart';
+import '../services/runtime_writer.dart';
 
 /// CENTER panel: Conversation Workspace (primary).
 /// The chairman communicates with the Agent here, like a chat interface.
@@ -32,6 +35,13 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   final TextEditingController _inputController = TextEditingController();
   final List<_ConversationEntry> _entries = [];
   final MockAgentAdapter _mockAgent = MockAgentAdapter();
+  final OllamaAdapter _ollamaAdapter = OllamaAdapter();
+  final RuntimeLoader _runtimeLoader = RuntimeLoader();
+
+  /// Local models from the Ollama server, or a fallback entry when the server
+  /// is unreachable so the demo flow still works without Ollama.
+  List<String> _models = [];
+  String? _selectedModel;
 
   String? _selectedDepartment;
   bool _awaitingAgent = false;
@@ -40,7 +50,13 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
 
   /// Increments on every run so a stale completion from a stopped run cannot
   /// clobber a newer execution.
-  int _mockRun = 0;
+  int _runToken = 0;
+
+  /// Relative path of the last report written back to Runtime, if any.
+  String _savedReportPath = '';
+
+  /// Whether the last execution used the real Ollama server.
+  bool _usedRealAgent = false;
 
   // Markdown Preview collapsed by default. Opening a Markdown re-expands it.
   bool _previewExpanded = false;
@@ -54,6 +70,20 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
         widget.department ?? RuntimeFolderService.instance.selectedDepartment;
     RuntimeFolderService.instance.addListener(_onRuntimeFolderChanged);
     MarkdownPreviewService.instance.addListener(_onPreviewChanged);
+    _loadModels();
+  }
+
+  /// Fetches the local Ollama models. When the server is unreachable the list
+  /// stays empty and Execute falls back to the demo Mock Agent.
+  Future<void> _loadModels() async {
+    final models = await _ollamaAdapter.fetchModels();
+    if (!mounted) return;
+    setState(() {
+      _models = models;
+      if (_selectedModel != null && !models.contains(_selectedModel)) {
+        _selectedModel = null;
+      }
+    });
   }
 
   /// Keeps the local department mirror in sync with the global selection.
@@ -91,26 +121,93 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     required String department,
     required String task,
   }) async {
-    final run = ++_mockRun;
+    final run = ++_runToken;
     await _mockAgent.execute(
       department: department,
       task: task,
       model: '(mock)',
       conversation: const [],
       onStream: (chunk) {
-        if (!mounted || run != _mockRun) return;
+        if (!mounted || run != _runToken) return;
         setState(() => _streamingText = chunk);
       },
-      onCompleted: (markdown) {
-        if (!mounted || run != _mockRun) return;
-        setState(() {
-          _entries.add(_ConversationEntry.agent(markdown));
-          _awaitingAgent = false;
-          _done = true;
-          _streamingText = '';
-        });
-      },
+      onCompleted: (markdown) => _finishRun(department: department, markdown: markdown),
     );
+  }
+
+  /// Runs the task against the real local Ollama server. The Runtime context
+  /// is booted from the selected Department so the Agent answers from the
+  /// source of truth, then the Markdown report is streamed into the
+  /// conversation.
+  Future<void> _runReal({
+    required String department,
+    required String task,
+  }) async {
+    final run = ++_runToken;
+    final model = _selectedModel!;
+
+    // BOOT: load the Department context from the Runtime before asking.
+    final session = await _runtimeLoader.load(department: department);
+    if (!mounted || run != _runToken) return;
+
+    final messages = <Map<String, String>>[];
+    if (session.contextText.trim().isNotEmpty) {
+      messages.insert(0, {
+        'role': 'system',
+        'content': 'Current Runtime\n'
+            '-------------------\n'
+            '${session.contextText.trim()}\n'
+            '-------------------',
+      });
+    }
+    messages.add({'role': 'user', 'content': task.isEmpty ? '(empty task)' : task});
+
+    await _ollamaAdapter.execute(
+      department: department,
+      task: task,
+      model: model,
+      conversation: messages,
+      onStream: (chunk) {
+        if (!mounted || run != _runToken) return;
+        setState(() => _streamingText += chunk);
+      },
+      onCompleted: (markdown) => _finishRun(department: department, markdown: markdown),
+    );
+  }
+
+  /// Freezes a completed run into the conversation history and, when a
+  /// Runtime is open, auto-saves the report back to Runtime through the
+  /// [RuntimeWriter]. Saving is automatic: the chairman never has to press
+  /// Save to persist a completed report.
+  void _finishRun({
+    required String department,
+    required String markdown,
+  }) {
+    if (!mounted) return;
+    setState(() {
+      _entries.add(_ConversationEntry.agent(markdown));
+      _awaitingAgent = false;
+      _done = true;
+      _streamingText = '';
+    });
+    // Auto-save to Runtime (best effort; the report already lives in the
+    // conversation history even when no Runtime is selected).
+    _autoSave(department: department, markdown: markdown);
+  }
+
+  /// Persists [markdown] to the Runtime as a timestamped report via
+  /// [RuntimeWriter]. A successful save updates [RuntimeFolderService] and
+  /// [MarkdownPreviewService] so the Explorer and the preview reflect it.
+  Future<void> _autoSave({
+    required String department,
+    required String markdown,
+  }) async {
+    final savedPath = await RuntimeWriter().write(
+      department: department,
+      markdown: markdown,
+    );
+    if (!mounted) return;
+    setState(() => _savedReportPath = savedPath ?? '');
   }
 
   void _handleExecute() {
@@ -138,16 +235,23 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       _awaitingAgent = true;
       _done = false;
       _streamingText = '';
+      _savedReportPath = '';
+      _usedRealAgent = _selectedModel != null;
     });
     _inputController.clear();
 
-    _runMock(department: department, task: task);
+    if (_selectedModel != null) {
+      _runReal(department: department, task: task);
+    } else {
+      _runMock(department: department, task: task);
+    }
   }
 
-  /// Stops the demo Agent run. Any pending completion is discarded.
+  /// Stops the running Agent. Any pending completion is discarded.
   void _handleStop() {
     if (!_awaitingAgent) return;
-    _mockRun++; // Discard the pending completion.
+    _runToken++; // Discard the pending completion.
+    _ollamaAdapter.cancel();
     setState(() {
       _awaitingAgent = false;
       _streamingText = '';
@@ -230,6 +334,32 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                     onChanged: (value) =>
                         RuntimeFolderService.instance.selectDepartment(value),
                   ),
+          ),
+          const SizedBox(width: 12),
+          Icon(Icons.smart_toy_outlined, size: 18, color: theme.colorScheme.primary),
+          const SizedBox(width: 6),
+          Text(t('model'), style: theme.textTheme.bodyMedium),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 160,
+            child: DropdownButton<String>(
+              value: _models.contains(_selectedModel) ? _selectedModel : null,
+              hint: Text(
+                _models.isEmpty ? t('no_local_models') : t('model'),
+                overflow: TextOverflow.ellipsis,
+              ),
+              isExpanded: true,
+              isDense: true,
+              items: _models.map((m) {
+                return DropdownMenuItem(
+                  value: m,
+                  child: Text(m, overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: _models.isEmpty
+                  ? null
+                  : (value) => setState(() => _selectedModel = value),
+            ),
           ),
         ],
       ),
@@ -492,11 +622,16 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
                     color: theme.colorScheme.tertiary,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    t('done'),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.tertiary,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      _usedRealAgent && _selectedModel != null
+                          ? '${t('done')} · $_selectedModel'
+                          : t('done'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.tertiary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -521,6 +656,29 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               ),
             ],
           ),
+          if (_savedReportPath.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6.0),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.description_outlined,
+                    size: 14,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _savedReportPath,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

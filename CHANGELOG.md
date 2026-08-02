@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Runtime Objects
 - Board Decision Workflow
 
+### v1.0 (SPEC-001) — in progress
+
+- Workspace Model selector: runs the Department task against a real local
+  Ollama model with Runtime-boot context; falls back to the Mock Agent when no
+  model is available.
+- Auto Save: every completed run is written back to Runtime as a timestamped
+  report under `Reports/` (Explorer + sidebar refresh automatically).
+- Mock agent emits a unique `PR-<timestamp>` report ID.
+
 ---
 
 ## [v0.1.0] - 2026-07-30

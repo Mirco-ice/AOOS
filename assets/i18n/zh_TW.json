@@ -14,6 +14,8 @@
   "close": "關閉",
   "cancel": "取消",
   "save": "儲存",
+  "save_failed": "儲存失敗",
+  "saved_to_runtime": "已儲存至 Runtime：",
   "execute": "執行",
   "stop": "停止",
   "create": "建立",
