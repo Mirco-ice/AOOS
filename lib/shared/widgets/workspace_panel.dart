@@ -169,31 +169,39 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   }) {
     if (!mounted) return;
     final report = RuntimeWriter().prepareReportFile(department);
+    final entry = _ConversationEntry.agent(markdown, reportFile: report);
     setState(() {
-      _entries.add(_ConversationEntry.agent(markdown, reportFile: report));
+      _entries.add(entry);
       _entries.add(_ConversationEntry.followUp(
         LocalizationService.instance.t('waiting_for_next_instruction'),
       ));
       _awaitingAgent = false;
       _streamingText = '';
     });
-    _autoSave(department: department, markdown: markdown, report: report);
+    if (report != null) {
+      _autoSave(department: department, markdown: markdown, entry: entry);
+    }
   }
 
-  /// Persists [markdown] to [report] (the file already attached to the
-  /// conversation bubble). Best effort: when no Runtime is open there is no
-  /// file and the report simply stays in the conversation history.
+  /// Persists [markdown] to the file attached to [entry]. The card's Status
+  /// reflects the outcome: Saved only after the Runtime write confirmed,
+  /// Save Failed when it did not (never a false "Saved").
   Future<void> _autoSave({
     required String department,
     required String markdown,
-    File? report,
+    required _ConversationEntry entry,
   }) async {
-    if (report == null) return;
-    await RuntimeWriter().write(
+    final result = await RuntimeWriter().write(
       department: department,
       markdown: markdown,
-      target: report,
+      target: entry.reportFile,
     );
+    if (!mounted) return;
+    setState(() {
+      entry.reportStatus = result == null
+          ? _ReportStatus.failed
+          : _ReportStatus.saved;
+    });
   }
 
   void _handleExecute() {
@@ -290,6 +298,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           fromUser: entry.fromUser,
           text: entry.text,
           reportFile: entry.reportFile,
+          reportStatus: entry.reportStatus,
           followUp: entry.isFollowUp,
           onPreview: entry.reportFile == null
               ? null
@@ -297,6 +306,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           onOpen: entry.reportFile == null
               ? null
               : () => _openReport(entry.reportFile!),
+          onCopyPath: entry.reportFile == null
+              ? null
+              : () => _copyReportPath(entry.reportFile!),
         ),
     ];
 
@@ -315,6 +327,18 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   /// Opens [file] in a dedicated Document tab.
   void _openReport(File file) {
     widget.onOpenDocument?.call(file);
+  }
+
+  /// Copies the report's absolute path to the clipboard and confirms it.
+  Future<void> _copyReportPath(File file) async {
+    await Clipboard.setData(ClipboardData(text: file.path));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(LocalizationService.instance.t('path_copied')),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   /// Bottom composer: single-line prompt with a single Execute/Stop button.
@@ -373,6 +397,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   }
 }
 
+/// Save outcome of a report attached to a conversation entry.
+enum _ReportStatus { pending, saved, failed }
+
 /// A single message in the conversation history.
 ///
 /// [reportFile] is set once a completed agent run has been auto-saved back to
@@ -387,15 +414,22 @@ class _ConversationEntry {
   /// completed run whose Markdown body is never rendered inline.
   final bool isFollowUp;
 
+  /// Drives the report card Status line. Updated after the Runtime write
+  /// confirms or fails.
+  _ReportStatus reportStatus;
+
   _ConversationEntry.user(this.text)
       : fromUser = true,
-        isFollowUp = false;
+        isFollowUp = false,
+        reportStatus = _ReportStatus.pending;
   _ConversationEntry.agent(this.text, {this.reportFile})
       : fromUser = false,
-        isFollowUp = false;
+        isFollowUp = false,
+        reportStatus = _ReportStatus.pending;
   _ConversationEntry.followUp(this.text)
       : fromUser = false,
-        isFollowUp = true;
+        isFollowUp = true,
+        reportStatus = _ReportStatus.pending;
 }
 
 /// A chat-style message bubble.
@@ -412,6 +446,10 @@ class _MessageBubble extends StatelessWidget {
   final File? reportFile;
   final VoidCallback? onPreview;
   final VoidCallback? onOpen;
+  final VoidCallback? onCopyPath;
+
+  /// Save outcome for [reportFile]; only meaningful when the file is set.
+  final _ReportStatus reportStatus;
 
   /// True for the live streaming bubble (a run in progress). A completed
   /// agent run without a saved report shows a neutral completion note
@@ -427,6 +465,8 @@ class _MessageBubble extends StatelessWidget {
     this.reportFile,
     this.onPreview,
     this.onOpen,
+    this.onCopyPath,
+    this.reportStatus = _ReportStatus.pending,
     this.isStreaming = false,
     this.followUp = false,
   });
@@ -445,8 +485,10 @@ class _MessageBubble extends StatelessWidget {
     } else if (reportFile != null) {
       content = _ReportAttachment(
         file: reportFile!,
+        status: reportStatus,
         onPreview: onPreview,
         onOpen: onOpen,
+        onCopyPath: onCopyPath,
       );
     } else if (isStreaming) {
       content = SelectableText(
@@ -504,17 +546,22 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-/// A report attachment card inside an agent chat bubble: the report filename
-/// with [Preview] (right-hand panel) and [Open] (document tab) actions.
+/// A report attachment card inside an agent chat bubble: the report filename,
+/// a live Save status, and exactly three actions — [Preview], [Open] and
+/// [Copy Path] (wireframe section 3). Nothing more.
 class _ReportAttachment extends StatelessWidget {
   final File file;
+  final _ReportStatus status;
   final VoidCallback? onPreview;
   final VoidCallback? onOpen;
+  final VoidCallback? onCopyPath;
 
   const _ReportAttachment({
     required this.file,
+    required this.status,
     this.onPreview,
     this.onOpen,
+    this.onCopyPath,
   });
 
   @override
@@ -522,6 +569,15 @@ class _ReportAttachment extends StatelessWidget {
     final theme = Theme.of(context);
     final t = LocalizationService.instance.t;
     final name = file.path.split(RegExp(r'[/\\]')).last;
+
+    final (statusLabel, statusColor) = switch (status) {
+      _ReportStatus.saved => (t('status_saved'), theme.colorScheme.tertiary),
+      _ReportStatus.failed => (
+          t('status_save_failed'),
+          theme.colorScheme.error,
+        ),
+      _ReportStatus.pending => (t('status_saving'), theme.colorScheme.onSurfaceVariant),
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -546,20 +602,45 @@ class _ReportAttachment extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Row(
-          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              status == _ReportStatus.failed
+                  ? Icons.error_outline
+                  : Icons.check_circle_outline,
+              size: 14,
+              color: statusColor,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '${t('status')}: $statusLabel',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: statusColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
           children: [
             OutlinedButton.icon(
               onPressed: onPreview,
               icon: const Icon(Icons.visibility_outlined, size: 16),
               label: Text(t('preview')),
             ),
-            const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: onOpen,
               icon: const Icon(Icons.open_in_new, size: 16),
               label: Text(t('open')),
+            ),
+            OutlinedButton.icon(
+              onPressed: onCopyPath,
+              icon: const Icon(Icons.copy, size: 16),
+              label: Text(t('copy_path')),
             ),
           ],
         ),

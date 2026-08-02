@@ -321,13 +321,22 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'Report that must save');
-    await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
-    await tester.pump(const Duration(milliseconds: 3000));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
+      // Mock Agent completes in real time (2 s) so the failing Runtime write
+      // and its status continuation actually run.
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+    });
     await tester.pump();
 
-    // QA finding: the conversation claims a report that was never persisted.
+    // CB-1: a failed write must surface on the card. The Status line reports
+    // "Save Failed" and never a false "Saved".
     expect(find.text('Preview'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Copy Path'), findsOneWidget);
+    expect(find.textContaining('Save Failed'), findsOneWidget);
+    expect(find.textContaining('Status: Saved'), findsNothing);
 
     final newFiles = reports
         .listSync()

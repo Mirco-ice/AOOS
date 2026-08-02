@@ -62,18 +62,25 @@ void main() {
     expect(find.text('PR38'), findsWidgets);
     expect(find.widgetWithIcon(FilledButton, Icons.play_arrow), findsOneWidget);
 
-    // Execute a demo run from the pinned Product conversation.
+    // Execute a demo run. The whole execution runs in REAL time inside
+    // runAsync so the Mock Agent's timers AND the background Runtime write
+    // (and its status continuation) actually complete: fake-async timers
+    // never deliver the async write's continuation.
     await tester.enterText(find.byType(TextField), 'Build the demo');
-    await tester.tap(find.byIcon(Icons.play_arrow));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.textContaining('Working'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 3000));
     await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      // Mock Agent: 5 steps x 400 ms = 2 s, plus the file write.
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+    });
+    await tester.pump();
+    expect(find.textContaining('Working'), findsNothing);
 
     // The completed run becomes a chat bubble with a report attachment card.
     // The Markdown body itself is never rendered inside the conversation.
     expect(find.text('Preview'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Copy Path'), findsOneWidget);
 
     // Auto-save: the completed run is written back to the Runtime Reports
     // folder and the sidebar picks it up.
@@ -86,6 +93,10 @@ void main() {
         .where((f) => f.path.endsWith('.md') && f.path.contains('PR-'))
         .toList();
     expect(reportFiles, isNotEmpty);
+
+    // The card confirms the report was persisted to the Runtime.
+    expect(find.text('Status: Saved'), findsOneWidget);
+
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Recent', skipOffstage: false), findsOneWidget);
 
