@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../localization/localization_service.dart';
 import '../services/markdown_preview_service.dart';
 import '../services/mock_agent_adapter.dart';
+import '../services/model_service.dart';
 import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_loader.dart';
@@ -43,11 +44,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   final OllamaAdapter _ollamaAdapter = OllamaAdapter();
   final RuntimeLoader _runtimeLoader = RuntimeLoader();
 
-  /// Auto-selects the first local Ollama model so a fresh launch works out of
-  /// the box with the real Agent. Null when the server is unreachable, in
-  /// which case Execute falls back to the demo Mock Agent.
-  String? _selectedModel;
-
   String? _selectedDepartment;
   bool _awaitingAgent = false;
   String _streamingText = '';
@@ -64,19 +60,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     _selectedDepartment =
         widget.department ?? RuntimeFolderService.instance.selectedDepartment;
     RuntimeFolderService.instance.addListener(_onRuntimeFolderChanged);
-    _loadModels();
-  }
-
-  /// Auto-selects the first local Ollama model when the server is reachable.
-  /// When it is not, [selectModel] stays null and Execute uses the Mock Agent.
-  Future<void> _loadModels() async {
-    final models = await _ollamaAdapter.fetchModels();
-    if (!mounted) return;
-    setState(() {
-      if (_selectedModel == null && models.isNotEmpty) {
-        _selectedModel = models.first;
-      }
-    });
   }
 
   /// Keeps the local department mirror in sync with the global selection.
@@ -124,9 +107,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   Future<void> _runReal({
     required String department,
     required String task,
+    required String model,
   }) async {
     final run = ++_runToken;
-    final model = _selectedModel!;
 
     // BOOT: load the Department context from the Runtime before asking.
     final session = await _runtimeLoader.load(department: department);
@@ -231,8 +214,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     });
     _inputController.clear();
 
-    if (_selectedModel != null) {
-      _runReal(department: department, task: task);
+    // The app bar holds the model selector (D2); a selected model means the
+    // real Agent, otherwise the demo Mock Agent.
+    final model = ModelService.instance.selectedModel;
+    if (model != null) {
+      _runReal(department: department, task: task, model: model);
     } else {
       _runMock(department: department, task: task);
     }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../framework/command_manager.dart';
 import '../framework/keyboard_handler.dart';
 import '../localization/localization_service.dart';
+import '../services/model_service.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_loader_service.dart';
 import '../widgets/board_workspace.dart';
@@ -60,6 +61,9 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     super.initState();
     _commandManager = CommandManager();
     _registerDefaultCommands();
+    // Detect local AI models on launch so Execute uses the real Agent out of
+    // the box; the app bar selector updates when the list changes.
+    ModelService.instance.refresh();
   }
 
   /// Opens [tab]: activates an existing tab with the same [WorkspaceTabInfo.id]
