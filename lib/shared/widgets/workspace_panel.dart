@@ -13,8 +13,16 @@ import '../services/runtime_folder_service.dart';
 /// "Working..." -> Markdown report -> Done is demoed through the
 /// [MockAgentAdapter]. Nothing is sent to Ollama and nothing is written to
 /// Runtime.
+///
+/// PR39: when [department] is provided the panel is pinned to that
+/// department (a Conversation tab); otherwise it follows the global
+/// RuntimeFolderService selection.
 class WorkspacePanel extends StatefulWidget {
-  const WorkspacePanel({super.key});
+  const WorkspacePanel({super.key, this.department});
+
+  /// Pins this panel to a specific Department, ignoring global selection
+  /// changes. Null means "follow the global selection".
+  final String? department;
 
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
@@ -40,13 +48,19 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   @override
   void initState() {
     super.initState();
+    // A pinned Conversation tab keeps its department; otherwise follow the
+    // global selection from the Conversation List.
+    _selectedDepartment =
+        widget.department ?? RuntimeFolderService.instance.selectedDepartment;
     RuntimeFolderService.instance.addListener(_onRuntimeFolderChanged);
     MarkdownPreviewService.instance.addListener(_onPreviewChanged);
   }
 
-  /// Keeps the local department mirror in sync with the Governance panel.
+  /// Keeps the local department mirror in sync with the global selection.
+  /// A pinned Conversation tab ignores global changes.
   void _onRuntimeFolderChanged() {
     if (!mounted) return;
+    if (widget.department != null) return;
     setState(() {
       _selectedDepartment = RuntimeFolderService.instance.selectedDepartment;
     });
@@ -101,9 +115,8 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
 
   void _handleExecute() {
     if (_awaitingAgent) return;
-    final folderService = RuntimeFolderService.instance;
     // Department lock: no execution without a Department.
-    final department = folderService.selectedDepartment;
+    final department = _selectedDepartment;
     if (department == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -179,9 +192,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     );
   }
 
-  /// Top bar with Department selector.
+  /// Top bar with Department selector. A pinned Conversation tab shows a
+  /// static department label instead of a changeable dropdown.
   Widget _buildSelectorBar(ThemeData theme, List<String> departments) {
     final t = LocalizationService.instance.t;
+    final pinned = widget.department;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       child: Row(
@@ -191,22 +206,30 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           Text(t('department'), style: theme.textTheme.bodyMedium),
           const SizedBox(width: 8),
           Expanded(
-            child: DropdownButton<String>(
-              value: departments.contains(_selectedDepartment)
-                  ? _selectedDepartment
-                  : null,
-              hint: Text(t('select'), overflow: TextOverflow.ellipsis),
-              isExpanded: true,
-              isDense: true,
-              items: departments.map((d) {
-                return DropdownMenuItem(
-                  value: d,
-                  child: Text(d, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: (value) =>
-                  RuntimeFolderService.instance.selectDepartment(value),
-            ),
+            child: pinned != null
+                ? Text(
+                    pinned,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : DropdownButton<String>(
+                    value: departments.contains(_selectedDepartment)
+                        ? _selectedDepartment
+                        : null,
+                    hint: Text(t('select'), overflow: TextOverflow.ellipsis),
+                    isExpanded: true,
+                    isDense: true,
+                    items: departments.map((d) {
+                      return DropdownMenuItem(
+                        value: d,
+                        child: Text(d, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: (value) =>
+                        RuntimeFolderService.instance.selectDepartment(value),
+                  ),
           ),
         ],
       ),
@@ -230,7 +253,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
         final folderService = RuntimeFolderService.instance;
         final missionService = MissionService.instance;
         final mission = missionService.missionFor(
-          folderService.selectedDepartment ?? '',
+          _selectedDepartment ?? folderService.selectedDepartment ?? '',
         );
 
         final Widget content;

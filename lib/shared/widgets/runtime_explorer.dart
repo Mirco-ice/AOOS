@@ -14,6 +14,9 @@ import '../services/runtime_relation_service.dart';
 /// Read-only: folders and Markdown files only. No editing, copying or
 /// importing.
 ///
+/// Single-click previews a Markdown file in the Workbench; double-click opens
+/// it in a new center tab ([onOpenInTab]).
+///
 /// The Explorer always reflects the Runtime automatically: when a report is
 /// saved back to Runtime it refreshes, expands the Reports folder, selects the
 /// new file and previews it. No manual Refresh is ever needed.
@@ -21,7 +24,11 @@ import '../services/runtime_relation_service.dart';
 /// Runtime Objects are never hardcoded here: they are read from the in-memory
 /// Runtime Index built by [RuntimeLoaderService] when a Runtime is opened.
 class RuntimeExplorer extends StatefulWidget {
-  const RuntimeExplorer({super.key});
+  const RuntimeExplorer({super.key, this.onOpenInTab});
+
+  /// Called when a Markdown file is double-clicked; the Workbench opens it in
+  /// a new center tab.
+  final ValueChanged<File>? onOpenInTab;
 
   @override
   State<RuntimeExplorer> createState() => _RuntimeExplorerState();
@@ -388,7 +395,8 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
               ),
             ),
           ),
-          for (final entry in byType[type]!) _ObjectTile(entry: entry),
+          for (final entry in byType[type]!)
+            _ObjectTile(entry: entry, onOpenInTab: widget.onOpenInTab),
         ],
       ],
     );
@@ -450,6 +458,7 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
             isRoot: true,
             expandedPaths: _expandedPaths,
             onToggle: _togglePath,
+            onOpenInTab: widget.onOpenInTab,
           ),
         ],
       ),
@@ -557,43 +566,54 @@ class _ExplorerViewChip extends StatelessWidget {
 }
 
 /// A single Runtime Object from the loader index. Tapping it selects and
-/// previews its Markdown file in the Workbench.
+/// previews its Markdown file in the Workbench; double-tapping opens it in a
+/// new center tab.
 class _ObjectTile extends StatelessWidget {
   final RuntimeIndexEntry entry;
+  final ValueChanged<File>? onOpenInTab;
 
-  const _ObjectTile({required this.entry});
+  const _ObjectTile({required this.entry, this.onOpenInTab});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final service = RuntimeFolderService.instance;
     final root = service.rootPath;
-    return ListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12.0),
-      leading: Icon(
-        Icons.description_outlined,
-        size: 18,
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-      title: Text(
-        entry.id,
-        style: theme.textTheme.bodySmall,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        entry.relativePath,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-      onTap: () {
+    return GestureDetector(
+      onDoubleTap: () {
         if (root == null || root.isEmpty) return;
-        final file = File('$root/${entry.relativePath}');
-        service.selectFile(file);
-        MarkdownPreviewService.instance.open(file);
+        onOpenInTab?.call(File('$root/${entry.relativePath}'));
       },
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          leading: Icon(
+            Icons.description_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          title: Text(
+            entry.id,
+            style: theme.textTheme.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            entry.relativePath,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () {
+            if (root == null || root.isEmpty) return;
+            final file = File('$root/${entry.relativePath}');
+            service.selectFile(file);
+            MarkdownPreviewService.instance.open(file);
+          },
+        ),
+      ),
     );
   }
 }
@@ -606,6 +626,9 @@ class _ObjectTile extends StatelessWidget {
 /// When [expandedPaths] and [onToggle] are provided the expand/collapse state
 /// is controlled by the parent (used by the Runtime Explorer to auto-expand);
 /// otherwise the node manages its own state.
+///
+/// Markdown files single-click to preview and double-click to open in a new
+/// center tab ([onOpenInTab]).
 class RuntimeTreeNode extends StatefulWidget {
   final RuntimeFolderService service;
   final RuntimeFolderEntry entry;
@@ -617,6 +640,9 @@ class RuntimeTreeNode extends StatefulWidget {
   /// Called with the toggled directory path, when in controlled mode.
   final ValueChanged<String>? onToggle;
 
+  /// Called when a Markdown file is double-clicked, to open it in a new tab.
+  final ValueChanged<File>? onOpenInTab;
+
   const RuntimeTreeNode({
     super.key,
     required this.service,
@@ -624,6 +650,7 @@ class RuntimeTreeNode extends StatefulWidget {
     this.isRoot = false,
     this.expandedPaths,
     this.onToggle,
+    this.onOpenInTab,
   });
 
   @override
@@ -675,50 +702,58 @@ class _RuntimeTreeNodeState extends State<RuntimeTreeNode> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ListTile(
-          onTap: widget.entry.isDirectory
-              ? _toggle
-              : widget.entry.isMarkdown
-                  ? () {
-                      widget.service
-                          .selectFile(File(widget.entry.path));
-                      MarkdownPreviewService.instance
-                          .open(File(widget.entry.path));
-                    }
-                  : null,
-          selected: isSelected,
-          selectedTileColor: theme.colorScheme.primaryContainer
-              .withValues(alpha: 0.4),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-          leading: widget.entry.isDirectory
-              ? SizedBox(
-                  width: 20,
-                  child: Icon(
-                    _isExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+        GestureDetector(
+          onDoubleTap: widget.entry.isMarkdown
+              ? () => widget.onOpenInTab?.call(File(widget.entry.path))
+              : null,
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListTile(
+              onTap: widget.entry.isDirectory
+                  ? _toggle
+                  : widget.entry.isMarkdown
+                      ? () {
+                          widget.service
+                              .selectFile(File(widget.entry.path));
+                          MarkdownPreviewService.instance
+                              .open(File(widget.entry.path));
+                        }
+                      : null,
+              selected: isSelected,
+              selectedTileColor: theme.colorScheme.primaryContainer
+                  .withValues(alpha: 0.4),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
+              leading: widget.entry.isDirectory
+                  ? SizedBox(
+                      width: 20,
+                      child: Icon(
+                        _isExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  : const SizedBox(width: 20),
+              title: Row(
+                children: [
+                  Icon(
+                    _getIcon(widget.entry),
+                    size: 18,
+                    color: widget.entry.isDirectory
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
                   ),
-                )
-              : const SizedBox(width: 20),
-          title: Row(
-            children: [
-              Icon(
-                _getIcon(widget.entry),
-                size: 18,
-                color: widget.entry.isDirectory
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      widget.entry.name,
+                      style: theme.textTheme.bodySmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  widget.entry.name,
-                  style: theme.textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
         if (_isExpanded && hasChildren)
@@ -733,6 +768,7 @@ class _RuntimeTreeNodeState extends State<RuntimeTreeNode> {
                     entry: child,
                     expandedPaths: widget.expandedPaths,
                     onToggle: widget.onToggle,
+                    onOpenInTab: widget.onOpenInTab,
                   ),
               ],
             ),

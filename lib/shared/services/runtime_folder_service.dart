@@ -204,6 +204,17 @@ class RuntimeFolderService extends ChangeNotifier {
     }
   }
 
+  /// Test-only: points the service at [path] without the native folder picker.
+  /// Lets widget tests drive a real Runtime fixture directly.
+  @visibleForTesting
+  void setRootForTest(String path) {
+    _rootPath = path;
+    _selectedFile = null;
+    _selectedDepartment = null;
+    _workspaceMode = WorkspaceMode.department;
+    notifyListeners();
+  }
+
   /// Highlights a Markdown file in the Runtime Explorer.
   ///
   /// Browser-only: this only tracks which file is highlighted. The Agent
