@@ -171,6 +171,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     final report = RuntimeWriter().prepareReportFile(department);
     setState(() {
       _entries.add(_ConversationEntry.agent(markdown, reportFile: report));
+      _entries.add(_ConversationEntry.followUp(
+        LocalizationService.instance.t('waiting_for_next_instruction'),
+      ));
       _awaitingAgent = false;
       _streamingText = '';
     });
@@ -287,6 +290,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           fromUser: entry.fromUser,
           text: entry.text,
           reportFile: entry.reportFile,
+          followUp: entry.isFollowUp,
           onPreview: entry.reportFile == null
               ? null
               : () => _previewReport(entry.reportFile!),
@@ -378,8 +382,20 @@ class _ConversationEntry {
   final String text;
   File? reportFile;
 
-  _ConversationEntry.user(this.text) : fromUser = true;
-  _ConversationEntry.agent(this.text, {this.reportFile}) : fromUser = false;
+  /// A neutral assistant follow-up ("Waiting for your next instruction.")
+  /// emitted after a completed run. Its text is shown as-is, unlike a
+  /// completed run whose Markdown body is never rendered inline.
+  final bool isFollowUp;
+
+  _ConversationEntry.user(this.text)
+      : fromUser = true,
+        isFollowUp = false;
+  _ConversationEntry.agent(this.text, {this.reportFile})
+      : fromUser = false,
+        isFollowUp = false;
+  _ConversationEntry.followUp(this.text)
+      : fromUser = false,
+        isFollowUp = true;
 }
 
 /// A chat-style message bubble.
@@ -402,6 +418,9 @@ class _MessageBubble extends StatelessWidget {
   /// instead of the raw Markdown body.
   final bool isStreaming;
 
+  /// True for the neutral assistant follow-up emitted after a run.
+  final bool followUp;
+
   const _MessageBubble({
     required this.fromUser,
     required this.text,
@@ -409,6 +428,7 @@ class _MessageBubble extends StatelessWidget {
     this.onPreview,
     this.onOpen,
     this.isStreaming = false,
+    this.followUp = false,
   });
 
   @override
@@ -433,6 +453,13 @@ class _MessageBubble extends StatelessWidget {
         text.isEmpty ? t('working') : text,
         style: theme.textTheme.bodySmall,
       );
+    } else if (followUp) {
+      content = Text(
+        text.isEmpty ? t('completed') : text,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
     } else {
       content = Text(
         t('completed'),
@@ -444,17 +471,34 @@ class _MessageBubble extends StatelessWidget {
 
     return Align(
       alignment: fromUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 480),
-        margin: const EdgeInsets.symmetric(vertical: 4.0),
-        padding: const EdgeInsets.all(10.0),
-        decoration: BoxDecoration(
-          color: fromUser
-              ? theme.colorScheme.primaryContainer
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: content,
+      child: Column(
+        crossAxisAlignment: fromUser
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4.0),
+            child: Text(
+              fromUser ? t('user') : t('assistant'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Container(
+            constraints: const BoxConstraints(maxWidth: 480),
+            margin: const EdgeInsets.symmetric(vertical: 4.0),
+            padding: const EdgeInsets.all(10.0),
+            decoration: BoxDecoration(
+              color: fromUser
+                  ? theme.colorScheme.primaryContainer
+                  : theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: content,
+          ),
+        ],
       ),
     );
   }
