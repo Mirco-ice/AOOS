@@ -159,7 +159,8 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Department'), findsOneWidget);
+    // The conversation workspace is back: chat-only center, no selector bar.
+    expect(find.widgetWithIcon(FilledButton, Icons.play_arrow), findsOneWidget);
   });
 
   testWidgets('QA-AI: empty prompt still dispatches a task', (tester) async {
@@ -173,15 +174,15 @@ void main() {
     await tester.pump();
 
     // Execute with an empty prompt.
-    await tester.tap(find.widgetWithIcon(ElevatedButton, Icons.play_arrow));
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
     await tester.pump(const Duration(milliseconds: 100));
 
     // QA finding: an empty prompt is silently dispatched as '(empty task)'.
     expect(find.text('(empty task)'), findsOneWidget);
     expect(find.textContaining('Working'), findsOneWidget);
 
-    // Stop it before completion.
-    await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.stop));
+    // Stop it before completion. The same button now shows ■ Stop.
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.stop));
     await tester.pump();
     expect(find.textContaining('Working'), findsNothing);
     // A stopped run must not produce a report card.
@@ -204,15 +205,13 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'First task');
-    await tester.tap(find.widgetWithIcon(ElevatedButton, Icons.play_arrow));
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Second tap while running: button is disabled, only one user bubble.
-    await tester.tap(
-      find.widgetWithIcon(ElevatedButton, Icons.play_arrow),
-      warnIfMissed: false,
-    );
-    await tester.pump(const Duration(milliseconds: 50));
+    // While running, the single Execute button has swapped to ■ Stop, so the
+    // play icon is unreachable and only one user bubble can exist.
+    expect(find.widgetWithIcon(FilledButton, Icons.stop), findsOneWidget);
+    expect(find.widgetWithIcon(FilledButton, Icons.play_arrow), findsNothing);
     expect(find.text('First task'), findsOneWidget);
     expect(find.textContaining('Working'), findsOneWidget);
 
@@ -233,18 +232,18 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'Cancelled task');
-    await tester.tap(find.widgetWithIcon(ElevatedButton, Icons.play_arrow));
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Working'), findsOneWidget);
 
-    await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.stop));
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.stop));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
 
-    // No completion card, no file written, no Done indicator.
+    // No completion card, no file written, composer is back to Execute.
     expect(find.text('Preview'), findsNothing);
     expect(find.text('Open'), findsNothing);
-    expect(find.text('Done'), findsNothing);
+    expect(find.widgetWithIcon(FilledButton, Icons.play_arrow), findsOneWidget);
     final reports = Directory(
       '${root.path}/04_Workspace/Departments/Product/Reports',
     );
@@ -322,14 +321,13 @@ void main() {
     await tester.pump();
 
     await tester.enterText(find.byType(TextField), 'Report that must save');
-    await tester.tap(find.widgetWithIcon(ElevatedButton, Icons.play_arrow));
+    await tester.tap(find.widgetWithIcon(FilledButton, Icons.play_arrow));
     await tester.pump(const Duration(milliseconds: 3000));
     await tester.pump();
 
     // QA finding: the conversation claims a report that was never persisted.
     expect(find.text('Preview'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
-    expect(find.text('Done'), findsOneWidget);
 
     final newFiles = reports
         .listSync()

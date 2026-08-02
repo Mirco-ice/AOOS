@@ -57,10 +57,10 @@ void main() {
     await tester.tap(find.text('PR38'));
     await tester.pump();
 
-    // A conversation tab opens titled PR38 with a WorkspacePanel pinned to
-    // Product (department shown as a static label).
+    // A conversation tab opens with the panel pinned to Product. The center
+    // is now a chat-only workspace (no mission card / selector bar).
     expect(find.text('PR38'), findsWidgets);
-    expect(find.text('Product'), findsOneWidget);
+    expect(find.widgetWithIcon(FilledButton, Icons.play_arrow), findsOneWidget);
 
     // Execute a demo run from the pinned Product conversation.
     await tester.enterText(find.byType(TextField), 'Build the demo');
@@ -121,7 +121,6 @@ void main() {
     // The tab switched back to the pinned Product conversation and the
     // earlier run is still there as a report attachment card.
     expect(find.text('Product'), findsWidgets);
-    expect(find.text('Done'), findsOneWidget);
     expect(
       find.text('Preview', skipOffstage: false),
       findsWidgets,

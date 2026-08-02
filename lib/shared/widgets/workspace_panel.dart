@@ -3,9 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../localization/localization_service.dart';
-import '../models/mission.dart';
 import '../services/markdown_preview_service.dart';
-import '../services/mission_service.dart';
 import '../services/mock_agent_adapter.dart';
 import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
@@ -45,22 +43,18 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   final OllamaAdapter _ollamaAdapter = OllamaAdapter();
   final RuntimeLoader _runtimeLoader = RuntimeLoader();
 
-  /// Local models from the Ollama server, or a fallback entry when the server
-  /// is unreachable so the demo flow still works without Ollama.
-  List<String> _models = [];
+  /// Auto-selects the first local Ollama model so a fresh launch works out of
+  /// the box with the real Agent. Null when the server is unreachable, in
+  /// which case Execute falls back to the demo Mock Agent.
   String? _selectedModel;
 
   String? _selectedDepartment;
   bool _awaitingAgent = false;
-  bool _done = false;
   String _streamingText = '';
 
   /// Increments on every run so a stale completion from a stopped run cannot
   /// clobber a newer execution.
   int _runToken = 0;
-
-  /// Whether the last execution used the real Ollama server.
-  bool _usedRealAgent = false;
 
   @override
   void initState() {
@@ -73,15 +67,14 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     _loadModels();
   }
 
-  /// Fetches the local Ollama models. When the server is unreachable the list
-  /// stays empty and Execute falls back to the demo Mock Agent.
+  /// Auto-selects the first local Ollama model when the server is reachable.
+  /// When it is not, [selectModel] stays null and Execute uses the Mock Agent.
   Future<void> _loadModels() async {
     final models = await _ollamaAdapter.fetchModels();
     if (!mounted) return;
     setState(() {
-      _models = models;
-      if (_selectedModel != null && !models.contains(_selectedModel)) {
-        _selectedModel = null;
+      if (_selectedModel == null && models.isNotEmpty) {
+        _selectedModel = models.first;
       }
     });
   }
@@ -179,7 +172,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     setState(() {
       _entries.add(_ConversationEntry.agent(markdown, reportFile: report));
       _awaitingAgent = false;
-      _done = true;
       _streamingText = '';
     });
     _autoSave(department: department, markdown: markdown, report: report);
@@ -224,9 +216,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             : task,
       ));
       _awaitingAgent = true;
-      _done = false;
       _streamingText = '';
-      _usedRealAgent = _selectedModel != null;
     });
     _inputController.clear();
 
@@ -248,12 +238,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     });
   }
 
-  /// Localized label for a Mission status. The Mission model itself stays
-  /// language-neutral; translation happens at the presentation layer.
-  String _missionStatusLabel(MissionStatus status) {
-    return LocalizationService.instance.t('status_${status.name}');
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -262,204 +246,14 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       color: theme.colorScheme.surface,
       child: Column(
         children: [
-          // Top of Workspace: Current Mission
-          _buildMissionCard(theme),
-          const Divider(height: 1),
-          // Department selector
-          ListenableBuilder(
-            listenable: RuntimeFolderService.instance,
-            builder: (context, _) => _buildSelectorBar(
-              theme,
-              RuntimeFolderService.instance.departments,
-            ),
-          ),
-          const Divider(height: 1),
           // Middle: conversation history
           Expanded(child: _buildConversation(theme)),
-          // Bottom: input + Execute + Stop
+          // Bottom: single-line composer with a single Execute/Stop button
           _buildInputArea(theme),
         ],
       ),
     );
   }
-
-  /// Top bar with Department selector. A pinned Conversation tab shows a
-  /// static department label instead of a changeable dropdown.
-  Widget _buildSelectorBar(ThemeData theme, List<String> departments) {
-    final t = LocalizationService.instance.t;
-    final pinned = widget.department;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-      child: Row(
-        children: [
-          Icon(Icons.apartment_outlined, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 6),
-          Text(t('department'), style: theme.textTheme.bodyMedium),
-          const SizedBox(width: 8),
-          Expanded(
-            child: pinned != null
-                ? Text(
-                    pinned,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  )
-                : DropdownButton<String>(
-                    value: departments.contains(_selectedDepartment)
-                        ? _selectedDepartment
-                        : null,
-                    hint: Text(t('select'), overflow: TextOverflow.ellipsis),
-                    isExpanded: true,
-                    isDense: true,
-                    items: departments.map((d) {
-                      return DropdownMenuItem(
-                        value: d,
-                        child: Text(d, overflow: TextOverflow.ellipsis),
-                      );
-                    }).toList(),
-                    onChanged: (value) =>
-                        RuntimeFolderService.instance.selectDepartment(value),
-                  ),
-          ),
-          const SizedBox(width: 12),
-          Icon(Icons.smart_toy_outlined, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 6),
-          Text(t('model'), style: theme.textTheme.bodyMedium),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 160,
-            child: DropdownButton<String>(
-              value: _models.contains(_selectedModel) ? _selectedModel : null,
-              hint: Text(
-                _models.isEmpty ? t('no_local_models') : t('model'),
-                overflow: TextOverflow.ellipsis,
-              ),
-              isExpanded: true,
-              isDense: true,
-              items: _models.map((m) {
-                return DropdownMenuItem(
-                  value: m,
-                  child: Text(m, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: _models.isEmpty
-                  ? null
-                  : (value) => setState(() => _selectedModel = value),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Top of Workspace: the Current Mission.
-  ///
-  /// Board mode: lets the Board choose the target Department for the next
-  /// Mission and completes a Mission that is in Review.
-  /// Department mode: shows the Mission assigned to the selected Department
-  /// and lets the Department accept it (Assigned → Running).
-  Widget _buildMissionCard(ThemeData theme) {
-    final t = LocalizationService.instance.t;
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        MissionService.instance,
-        RuntimeFolderService.instance,
-      ]),
-      builder: (context, _) {
-        final folderService = RuntimeFolderService.instance;
-        final missionService = MissionService.instance;
-        final mission = missionService.missionFor(
-          _selectedDepartment ?? folderService.selectedDepartment ?? '',
-        );
-
-        final Widget content;
-        if (mission == null) {
-          content = Text(
-            LocalizationService.instance.t('no_mission_department'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-        } else {
-          content = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MissionField(label: t('mission'), value: mission.id),
-              _MissionField(label: t('title'), value: mission.title),
-              _MissionField(label: t('department'), value: mission.department),
-              _MissionField(
-                label: t('status'),
-                value: _missionStatusLabel(mission.status),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                t('description'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              Text(mission.description, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 6),
-              if (mission.status == MissionStatus.assigned)
-                FilledButton.icon(
-                  onPressed: () => missionService.acceptMission(mission.id),
-                  icon: const Icon(Icons.play_arrow, size: 18),
-                  label: Text(t('accept_mission')),
-                ),
-              if (mission.status == MissionStatus.running)
-                Text(
-                  t('running_prompt'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              if (mission.status == MissionStatus.review)
-                Text(
-                  t('saved_awaiting_review'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-            ],
-          );
-        }
-
-        return Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-          color: theme.colorScheme.surfaceContainerLow,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.flag_outlined,
-                    size: 14,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    t('current_mission'),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              content,
-            ],
-          ),
-        );
-      },
-    );
-  }
-
 
   /// Conversation history, newest at the bottom.
   ///
@@ -483,7 +277,11 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           ),
         ),
       if (_awaitingAgent)
-        _MessageBubble(fromUser: false, text: _streamingText),
+        _MessageBubble(
+          fromUser: false,
+          text: _streamingText,
+          isStreaming: true,
+        ),
       for (final entry in _entries.reversed)
         _MessageBubble(
           fromUser: entry.fromUser,
@@ -515,7 +313,10 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     widget.onOpenDocument?.call(file);
   }
 
-  /// Bottom input area with large input box, Execute and Stop buttons.
+  /// Bottom composer: single-line prompt with a single Execute/Stop button.
+  ///
+  /// Enter dispatches the task. While a run is active the same button shows
+  /// ■ Stop (never both); the composer keeps its single-row shape.
   Widget _buildInputArea(ThemeData theme) {
     final t = LocalizationService.instance.t;
     return Container(
@@ -526,117 +327,41 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Focus(
-            autofocus: false,
-            onKeyEvent: (node, event) {
-              // Ctrl+Enter dispatches the task immediately. Plain Enter keeps
-              // its default newline behaviour in the multi-line field.
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.enter &&
-                  HardwareKeyboard.instance.isControlPressed) {
-                _handleExecute();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
-            child: TextField(
-              controller: _inputController,
-              minLines: 4,
-              maxLines: 8,
-              decoration: InputDecoration(
-                hintText: t('type_message_hint'),
-                border: const OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              textAlignVertical: TextAlignVertical.top,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (_done)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8.0),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.check_circle_outline,
-                    size: 16,
-                    color: theme.colorScheme.tertiary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _usedRealAgent && _selectedModel != null
-                          ? '${t('done')} · $_selectedModel'
-                          : t('done'),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.tertiary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _awaitingAgent ? null : _handleExecute,
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(t('execute')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _awaitingAgent ? _handleStop : null,
-                  icon: const Icon(Icons.stop),
-                  label: Text(t('stop')),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A single label/value row in the Current Mission card.
-class _MissionField extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _MissionField({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.0),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          SizedBox(
-            width: 130,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Focus(
+              autofocus: false,
+              onKeyEvent: (node, event) {
+                // Ctrl+Enter dispatches from the composer. Plain Enter in the
+                // single-line field submits through onSubmitted.
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.enter &&
+                    HardwareKeyboard.instance.isControlPressed) {
+                  _handleExecute();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
+                controller: _inputController,
+                minLines: 1,
+                maxLines: 1,
+                onSubmitted: (_) => _handleExecute(),
+                decoration: InputDecoration(
+                  hintText: t('type_message_hint'),
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
               ),
             ),
           ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
-            ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: _awaitingAgent ? _handleStop : _handleExecute,
+            icon: Icon(_awaitingAgent ? Icons.stop : Icons.play_arrow),
+            label: Text(_awaitingAgent ? t('stop') : t('execute')),
           ),
         ],
       ),
@@ -672,12 +397,18 @@ class _MessageBubble extends StatelessWidget {
   final VoidCallback? onPreview;
   final VoidCallback? onOpen;
 
+  /// True for the live streaming bubble (a run in progress). A completed
+  /// agent run without a saved report shows a neutral completion note
+  /// instead of the raw Markdown body.
+  final bool isStreaming;
+
   const _MessageBubble({
     required this.fromUser,
     required this.text,
     this.reportFile,
     this.onPreview,
     this.onOpen,
+    this.isStreaming = false,
   });
 
   @override
@@ -697,10 +428,17 @@ class _MessageBubble extends StatelessWidget {
         onPreview: onPreview,
         onOpen: onOpen,
       );
-    } else {
+    } else if (isStreaming) {
       content = SelectableText(
         text.isEmpty ? t('working') : text,
         style: theme.textTheme.bodySmall,
+      );
+    } else {
+      content = Text(
+        t('completed'),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       );
     }
 
