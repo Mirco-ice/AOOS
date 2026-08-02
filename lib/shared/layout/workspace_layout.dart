@@ -9,6 +9,7 @@ import '../widgets/conversation_list_panel.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/custom_status_bar.dart';
 import '../widgets/runtime_explorer.dart';
+import '../widgets/runtime_properties_panel.dart';
 import '../widgets/workspace_panel.dart';
 import '../widgets/workspace_tabs.dart';
 
@@ -225,7 +226,13 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                       ),
                       SizedBox(
                         width: rightWidth,
-                        child: RuntimeExplorer(onOpenInTab: _openDocument),
+                        child: Column(
+                          children: [
+                            Expanded(child: RuntimeExplorer(onOpenInTab: _openDocument)),
+                            const Divider(height: 1),
+                            const RuntimePropertiesPanel(),
+                          ],
+                        ),
                       ),
                     ],
                   );

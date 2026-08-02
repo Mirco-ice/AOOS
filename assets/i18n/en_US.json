@@ -121,6 +121,7 @@
   "objects_managed_externally": "Objects are managed externally",
   "open": "Open",
   "properties": "Properties",
+  "no_object_metadata": "No object metadata",
   "retry": "Retry",
   "refresh": "Refresh",
   "search": "Search",

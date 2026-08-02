@@ -33,7 +33,8 @@ Rule: one feature = one commit. After each commit: this file is updated,
 ## Phase 3 — Model Selector, Properties Panel, Status, Recent, Session Restore
 
 - [x] Model selector in the Workspace selector bar (`OllamaAdapter.fetchModels`)
-- [ ] Properties panel (right column) — pending
+- [x] Properties panel (right column, `RuntimePropertiesPanel` — parses the
+      selected object's metadata via `RuntimeMetadataService`)
 - [ ] Conversation status indicators — pending
 - [ ] Recent conversations / session restore — pending
 

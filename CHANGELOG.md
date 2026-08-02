@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Markdown rendering (`MarkdownView`): AI output, document tabs and the
   Board/Department bubbles render headings, bold/italic/code, fenced code
   blocks, lists, checklists and tables. No new dependency.
+- Properties panel: the right column now has Explorer + Properties regions,
+  showing the parsed metadata of the selected Runtime Object.
 
 ---
 
