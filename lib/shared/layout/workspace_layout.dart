@@ -30,7 +30,7 @@ class WorkspaceLayout extends StatefulWidget {
 }
 
 class _WorkspaceLayoutState extends State<WorkspaceLayout> {
-  static const double _defaultFraction = 0.20;
+  static const double _defaultFraction = 0.25;
   static const double _minFraction = 0.10;
   static const double _minCenterFraction = 0.20;
 
@@ -39,6 +39,10 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   // Panel widths as fractions of total width. Persisted for the session.
   double _leftFraction = _defaultFraction;
   double _rightFraction = _defaultFraction;
+
+  // Whether the left Conversation sidebar is collapsed to a rail.
+  bool _leftCollapsed = false;
+  static const double _leftRailWidth = 40.0;
 
   // Center tabs. The Board tab is pinned and always present.
   final List<WorkspaceTabInfo> _tabs = <WorkspaceTabInfo>[
@@ -124,6 +128,11 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     });
   }
 
+  /// Collapses or restores the left Conversation sidebar.
+  void _toggleLeftCollapsed() {
+    setState(() => _leftCollapsed = !_leftCollapsed);
+  }
+
   @override
   void dispose() {
     _commandManager.dispose();
@@ -182,25 +191,32 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                   final rightWidth = totalWidth * _rightFraction;
                   return Row(
                     children: [
-                      SizedBox(
-                        width: leftWidth,
-                        child: ConversationListPanel(
-                          onOpenBoard: _openBoard,
-                          onOpenConversation: _openConversation,
-                          onOpenDocument: _openDocument,
+                      if (_leftCollapsed)
+                        _CollapsedRail(onExpand: _toggleLeftCollapsed)
+                      else
+                        SizedBox(
+                          width: leftWidth,
+                          child: ConversationListPanel(
+                            onOpenBoard: _openBoard,
+                            onOpenConversation: _openConversation,
+                            onOpenDocument: _openDocument,
+                            onCollapse: _toggleLeftCollapsed,
+                          ),
                         ),
-                      ),
                       _PanelDivider(
-                        onHorizontalDragUpdate: (dx) {
-                          setState(() {
-                            _leftFraction = (_leftFraction + dx / totalWidth)
-                                .clamp(
-                              _minFraction,
-                              1 - _rightFraction - _minCenterFraction,
-                            )
-                                .toDouble();
-                          });
-                        },
+                        onHorizontalDragUpdate: _leftCollapsed
+                            ? null
+                            : (dx) {
+                                setState(() {
+                                  _leftFraction = (_leftFraction +
+                                          dx / totalWidth)
+                                      .clamp(
+                                    _minFraction,
+                                    1 - _rightFraction - _minCenterFraction,
+                                  )
+                                      .toDouble();
+                                });
+                              },
                       ),
                       // Center panel: browser-style tabs. Each tab stays alive
                       // so its Conversation state survives switching.
@@ -278,9 +294,9 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
 
 /// Draggable divider between two panels.
 class _PanelDivider extends StatelessWidget {
-  final ValueChanged<double> onHorizontalDragUpdate;
+  final ValueChanged<double>? onHorizontalDragUpdate;
 
-  const _PanelDivider({required this.onHorizontalDragUpdate});
+  const _PanelDivider({this.onHorizontalDragUpdate});
 
   @override
   Widget build(BuildContext context) {
@@ -289,8 +305,9 @@ class _PanelDivider extends StatelessWidget {
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (details) =>
-            onHorizontalDragUpdate(details.delta.dx),
+        onHorizontalDragUpdate: onHorizontalDragUpdate == null
+            ? null
+            : (details) => onHorizontalDragUpdate!(details.delta.dx),
         child: Container(
           width: 8,
           color: Colors.transparent,
@@ -301,6 +318,32 @@ class _PanelDivider extends StatelessWidget {
             color: theme.colorScheme.outlineVariant,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Narrow vertical rail shown instead of the Conversation sidebar when it is
+/// collapsed. Tapping the chevron restores the sidebar.
+class _CollapsedRail extends StatelessWidget {
+  final VoidCallback onExpand;
+
+  const _CollapsedRail({required this.onExpand});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: _WorkspaceLayoutState._leftRailWidth,
+      color: theme.colorScheme.surfaceDim,
+      child: Column(
+        children: [
+          IconButton(
+            onPressed: onExpand,
+            tooltip: 'Expand',
+            icon: const Icon(Icons.chevron_right, size: 18),
+          ),
+        ],
       ),
     );
   }

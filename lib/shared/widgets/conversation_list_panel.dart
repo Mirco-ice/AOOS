@@ -18,11 +18,16 @@ class ConversationListPanel extends StatelessWidget {
   final void Function(String department, String title) onOpenConversation;
   final void Function(File file) onOpenDocument;
 
+  /// Collapses the sidebar into a narrow rail. Optional: when null the panel
+  /// has no collapse button.
+  final VoidCallback? onCollapse;
+
   const ConversationListPanel({
     super.key,
     required this.onOpenBoard,
     required this.onOpenConversation,
     required this.onOpenDocument,
+    this.onCollapse,
   });
 
   /// A light group glyph per department. Falls back to a generic folder icon.
@@ -133,6 +138,13 @@ class ConversationListPanel extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (onCollapse != null)
+                      IconButton(
+                        onPressed: onCollapse,
+                        tooltip: t('collapse_sidebar'),
+                        icon: const Icon(Icons.chevron_left, size: 18),
+                        visualDensity: VisualDensity.compact,
+                      ),
                   ],
                 ),
               ),

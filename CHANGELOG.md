@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   across every Department (derived from on-disk times).
 - Keyboard shortcuts: Ctrl+N opens a new Conversation tab, Ctrl+R re-lists the
   Runtime, Ctrl+Enter dispatches the task from the prompt area.
+- Collapsible left sidebar: collapses to a narrow rail; default panel ratio is
+  now 25/50/25 (SPEC-001 §4).
 
 ---
 

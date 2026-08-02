@@ -45,7 +45,7 @@ Rule: one feature = one commit. After each commit: this file is updated,
 - [x] Keyboard shortcuts wired: Ctrl+N opens a new Conversation tab,
       Ctrl+R re-lists the Runtime, Ctrl+Enter dispatches from the prompt.
       Reuses the existing `WorkspaceKeyboardHandler`/`CommandManager`.
-- [ ] Sidebar collapse toggle + 25/50/25 layout — pending
+- [x] Sidebar collapse toggle + default 25/50/25 layout ratio
 - [ ] Drag-to-reorder tabs — pending
 - [ ] Performance verification — pending
 
