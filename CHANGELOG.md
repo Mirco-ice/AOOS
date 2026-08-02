@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Runtime, Ctrl+Enter dispatches the task from the prompt area.
 - Collapsible left sidebar: collapses to a narrow rail; default panel ratio is
   now 25/50/25 (SPEC-001 §4).
+- Drag-to-reorder browser tabs (the active tab follows the dragged tab).
 
 ---
 

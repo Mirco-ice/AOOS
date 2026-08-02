@@ -46,7 +46,7 @@ Rule: one feature = one commit. After each commit: this file is updated,
       Ctrl+R re-lists the Runtime, Ctrl+Enter dispatches from the prompt.
       Reuses the existing `WorkspaceKeyboardHandler`/`CommandManager`.
 - [x] Sidebar collapse toggle + default 25/50/25 layout ratio
-- [ ] Drag-to-reorder tabs — pending
+- [x] Drag-to-reorder tabs (ReorderableListView, active tab follows)
 - [ ] Performance verification — pending
 
 ## Final

@@ -42,6 +42,10 @@ class WorkspaceTabBar extends StatelessWidget {
   final ValueChanged<int> onClose;
   final VoidCallback onAdd;
 
+  /// Called when a tab is dragged to a new position. Defaults to no-op so
+  /// existing callers keep compiling without reorder support.
+  final void Function(int from, int to)? onReorder;
+
   const WorkspaceTabBar({
     super.key,
     required this.tabs,
@@ -49,6 +53,7 @@ class WorkspaceTabBar extends StatelessWidget {
     required this.onSelect,
     required this.onClose,
     required this.onAdd,
+    this.onReorder,
   });
 
   @override
@@ -62,11 +67,23 @@ class WorkspaceTabBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: ListView(
+            child: ReorderableListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 4.0),
+              buildDefaultDragHandles: false,
+              onReorderItem: onReorder == null
+                  ? null
+                  : (oldIndex, newIndex) {
+                      onReorder!(oldIndex, newIndex);
+                    },
               children: [
-                for (var i = 0; i < tabs.length; i++) _buildTab(theme, i),
+                for (var i = 0; i < tabs.length; i++)
+                  ReorderableDragStartListener(
+                    key: ValueKey('tab:$i:${tabs[i].id}'),
+                    index: i,
+                    enabled: onReorder != null,
+                    child: _buildTab(theme, i),
+                  ),
               ],
             ),
           ),

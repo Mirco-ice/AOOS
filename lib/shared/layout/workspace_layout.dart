@@ -133,6 +133,18 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
     setState(() => _leftCollapsed = !_leftCollapsed);
   }
 
+  /// Moves the tab at [from] to [to], keeping the active tab focused.
+  void _reorderTabs(int from, int to) {
+    if (from < 0 || from >= _tabs.length || to < 0 || to >= _tabs.length) {
+      return;
+    }
+    setState(() {
+      final tab = _tabs.removeAt(from);
+      _tabs.insert(to, tab);
+      _activeIndex = to;
+    });
+  }
+
   @override
   void dispose() {
     _commandManager.dispose();
@@ -230,6 +242,7 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                                   setState(() => _activeIndex = i),
                               onClose: _closeTab,
                               onAdd: _addConversationTab,
+                              onReorder: _reorderTabs,
                             ),
                             const Divider(height: 1),
                             Expanded(
