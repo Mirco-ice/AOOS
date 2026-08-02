@@ -66,9 +66,12 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Build the demo');
     await tester.tap(find.byIcon(Icons.play_arrow));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Working'), findsOneWidget);
+    expect(find.textContaining('Working'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 3000));
-    expect(find.textContaining('# Report'), findsOneWidget);
+    expect(
+      find.textContaining('AOOS Mock Agent', findRichText: true),
+      findsOneWidget,
+    );
 
     // 2) Open another tab via the "+" button.
     await tester.tap(find.byIcon(Icons.add));
@@ -104,7 +107,11 @@ void main() {
     expect(find.text('Product'), findsWidgets);
     expect(find.text('Done'), findsOneWidget);
     expect(
-      find.textContaining('# Report', skipOffstage: false),
+      find.textContaining(
+        'AOOS Mock Agent',
+        skipOffstage: false,
+        findRichText: true,
+      ),
       findsWidgets,
     );
 

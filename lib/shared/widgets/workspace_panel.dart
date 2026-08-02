@@ -8,6 +8,7 @@ import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_loader.dart';
 import '../services/runtime_writer.dart';
+import 'markdown_view.dart';
 
 /// CENTER panel: Conversation Workspace (primary).
 /// The chairman communicates with the Agent here, like a chat interface.
@@ -822,7 +823,9 @@ class _MessageBubble extends StatelessWidget {
               : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: SelectableText(displayText, style: theme.textTheme.bodySmall),
+        child: fromUser
+            ? SelectableText(displayText, style: theme.textTheme.bodySmall)
+            : MarkdownView(text: displayText),
       ),
     );
   }

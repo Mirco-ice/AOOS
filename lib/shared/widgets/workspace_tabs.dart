@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import '../localization/localization_service.dart';
+import 'markdown_view.dart';
 
 /// The kind of content held by a Workbench tab.
 enum WorkspaceTabKind { board, conversation, document }
@@ -240,10 +241,15 @@ class _DocumentTabState extends State<DocumentTab> {
                   )
                 : SingleChildScrollView(
                     padding: const EdgeInsets.all(16.0),
-                    child: SelectableText(
-                      _content.isEmpty ? t('empty_document') : _content,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    child: _content.isEmpty
+                        ? Text(
+                            t('empty_document'),
+                            style: theme.textTheme.bodyMedium,
+                          )
+                        : MarkdownView(
+                            text: _content,
+                            style: theme.textTheme.bodyMedium,
+                          ),
                   ),
           ),
         ],

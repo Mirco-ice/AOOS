@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Auto Save: every completed run is written back to Runtime as a timestamped
   report under `Reports/` (Explorer + sidebar refresh automatically).
 - Mock agent emits a unique `PR-<timestamp>` report ID.
+- Markdown rendering (`MarkdownView`): AI output, document tabs and the
+  Board/Department bubbles render headings, bold/italic/code, fenced code
+  blocks, lists, checklists and tables. No new dependency.
 
 ---
 

@@ -25,8 +25,10 @@ Rule: one feature = one commit. After each commit: this file is updated,
       report through `RuntimeFolderService`/`MarkdownPreviewService`, so the
       Explorer tree and sidebar re-list automatically.
 - [x] Mock agent now emits a unique `PR-<timestamp>` ID (was hardcoded).
-- [ ] Markdown rendering in conversation bubbles (headings/bold/code/lists) — pending
-- [ ] Markdown Preview rendering — pending
+- [x] Markdown rendering in conversation bubbles (headings/bold/code/lists/
+      checklists/tables) — new `MarkdownView` widget, no new dependency.
+- [x] Markdown Preview rendering — document tabs and bubbles render Markdown
+      instead of raw text.
 
 ## Phase 3 — Model Selector, Properties Panel, Status, Recent, Session Restore
 

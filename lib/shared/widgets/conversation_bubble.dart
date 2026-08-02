@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../localization/localization_service.dart';
+import 'markdown_view.dart';
 
 /// A single message in a conversation history.
 class ConversationEntry {
@@ -35,7 +36,9 @@ class ConversationBubble extends StatelessWidget {
               : theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: SelectableText(displayText, style: theme.textTheme.bodySmall),
+        child: fromUser
+            ? SelectableText(displayText, style: theme.textTheme.bodySmall)
+            : MarkdownView(text: displayText),
       ),
     );
   }
