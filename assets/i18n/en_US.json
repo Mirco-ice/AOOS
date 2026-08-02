@@ -78,6 +78,7 @@
   "select_department_for_mission": "Select a Department for the Mission.",
   "empty_task": "(empty task)",
   "working": "Working...",
+  "done": "Done",
   "status_draft": "Draft",
   "status_assigned": "Assigned",
   "status_running": "Running",

@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import '../localization/localization_service.dart';
 import '../models/mission.dart';
-import '../services/department_snapshot_service.dart';
 import '../services/markdown_preview_service.dart';
 import '../services/mission_service.dart';
-import '../services/ollama_adapter.dart';
+import '../services/mock_agent_adapter.dart';
 import '../services/runtime_folder_service.dart';
-import '../services/runtime_loader.dart';
-import '../services/workflow_service.dart';
 
 /// CENTER panel: Conversation Workspace (primary).
 /// The chairman communicates with the Agent here, like a chat interface.
+///
+/// PR38-001 vertical slice: the flow Department -> input -> Execute ->
+/// "Working..." -> Markdown report -> Done is demoed through the
+/// [MockAgentAdapter]. Nothing is sent to Ollama and nothing is written to
+/// Runtime.
 class WorkspacePanel extends StatefulWidget {
   const WorkspacePanel({super.key});
 
@@ -21,27 +23,25 @@ class WorkspacePanel extends StatefulWidget {
 class _WorkspacePanelState extends State<WorkspacePanel> {
   final TextEditingController _inputController = TextEditingController();
   final List<_ConversationEntry> _entries = [];
-  final OllamaAdapter _ollamaAdapter = OllamaAdapter();
+  final MockAgentAdapter _mockAgent = MockAgentAdapter();
 
-  List<String> _models = [];
   String? _selectedDepartment;
-  String? _selectedModel;
   bool _awaitingAgent = false;
+  bool _done = false;
+  String _streamingText = '';
 
-  // Collapsible panel state. Defaults: Boot Log and Runtime Status expanded,
-  // Markdown Preview collapsed. The user's collapses are preserved across
-  // executions; only opening a Markdown re-expands the preview.
-  bool _bootLogExpanded = true;
-  bool _statusExpanded = true;
+  /// Increments on every run so a stale completion from a stopped run cannot
+  /// clobber a newer execution.
+  int _mockRun = 0;
+
+  // Markdown Preview collapsed by default. Opening a Markdown re-expands it.
   bool _previewExpanded = false;
 
   @override
   void initState() {
     super.initState();
-    WorkflowService.instance.addListener(_onWorkflowChanged);
     RuntimeFolderService.instance.addListener(_onRuntimeFolderChanged);
     MarkdownPreviewService.instance.addListener(_onPreviewChanged);
-    _loadModels();
   }
 
   /// Keeps the local department mirror in sync with the Governance panel.
@@ -50,12 +50,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     setState(() {
       _selectedDepartment = RuntimeFolderService.instance.selectedDepartment;
     });
-    // Every Department owns a live `Current.md` snapshot. Create it
-    // automatically when the Department workspace is opened.
-    final department = RuntimeFolderService.instance.selectedDepartment;
-    if (department != null && department.isNotEmpty) {
-      DepartmentSnapshotService.instance.ensure(department);
-    }
   }
 
   /// The Markdown Preview auto-expands when a document is opened and
@@ -68,44 +62,47 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     }
   }
 
-  /// Loads the local models from Ollama into the Model dropdown.
-  Future<void> _loadModels() async {
-    final models = await _ollamaAdapter.fetchModels();
-    if (!mounted) return;
-    setState(() {
-      _models = models;
-      if (_selectedModel != null && !models.contains(_selectedModel)) {
-        _selectedModel = null;
-      }
-    });
-  }
-
   @override
   void dispose() {
-    WorkflowService.instance.removeListener(_onWorkflowChanged);
     RuntimeFolderService.instance.removeListener(_onRuntimeFolderChanged);
     MarkdownPreviewService.instance.removeListener(_onPreviewChanged);
     _inputController.dispose();
     super.dispose();
   }
 
-  /// When an execution completes (or is cancelled), freeze the Agent
-  /// response in the history.
-  void _onWorkflowChanged() {
-    if (!mounted) return;
-    final service = WorkflowService.instance;
-    if (!service.running && service.markdown.isNotEmpty && _awaitingAgent) {
-      setState(() {
-        _entries.add(_ConversationEntry.agent(service.markdown));
-        _awaitingAgent = false;
-      });
-    }
+  /// Runs the demo Agent locally: streams "Working..." progress lines, then
+  /// freezes the generated Markdown report into the conversation history and
+  /// marks the run as Done.
+  Future<void> _runMock({
+    required String department,
+    required String task,
+  }) async {
+    final run = ++_mockRun;
+    await _mockAgent.execute(
+      department: department,
+      task: task,
+      model: '(mock)',
+      conversation: const [],
+      onStream: (chunk) {
+        if (!mounted || run != _mockRun) return;
+        setState(() => _streamingText = chunk);
+      },
+      onCompleted: (markdown) {
+        if (!mounted || run != _mockRun) return;
+        setState(() {
+          _entries.add(_ConversationEntry.agent(markdown));
+          _awaitingAgent = false;
+          _done = true;
+          _streamingText = '';
+        });
+      },
+    );
   }
 
   void _handleExecute() {
-    if (WorkflowService.instance.isRunning) return;
+    if (_awaitingAgent) return;
     final folderService = RuntimeFolderService.instance;
-    // Department lock: no boot, no Ollama, no report without a Department.
+    // Department lock: no execution without a Department.
     final department = folderService.selectedDepartment;
     if (department == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -118,7 +115,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
       return;
     }
     final task = _inputController.text.trim();
-    final model = _selectedModel ?? '(not selected)';
 
     setState(() {
       _entries.add(_ConversationEntry.user(
@@ -127,57 +123,22 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             : task,
       ));
       _awaitingAgent = true;
+      _done = false;
+      _streamingText = '';
     });
     _inputController.clear();
 
-    WorkflowService.instance.execute(
-      department: department,
-      task: task,
-      model: model,
-    );
+    _runMock(department: department, task: task);
   }
 
-  /// Saves the latest Agent result to Runtime. Only enabled while a result
-  /// is unsaved (see [WorkflowService.hasUnsavedResult]).
-  ///
-  /// A successful save updates the Department `Current.md` snapshot, moves the
-  /// current Mission to Review and records the report path on the Mission.
-  Future<void> _handleSave() async {
-    await WorkflowService.instance.save();
-    if (WorkflowService.instance.hasUnsavedResult) return; // save failed
-    final department = RuntimeFolderService.instance.selectedDepartment;
-    if (department == null) return;
-    final mission = MissionService.instance.missionFor(department);
-    if (mission == null) return;
-    final reportPath = WorkflowService.instance.savedReportPath;
-
-    await _updateDepartmentSnapshot(department, mission, reportPath);
-
-    MissionService.instance.markReview(
-      mission.id,
-      reportPath,
-    );
-  }
-
-  /// Updates the Department `Current.md` metadata after a successful save.
-  /// Only the metadata changes; Current Focus and Notes are untouched.
-  Future<void> _updateDepartmentSnapshot(
-    String department,
-    Mission mission,
-    String reportPath,
-  ) async {
-    final reportName = reportPath.split(RegExp(r'[/\\]')).last;
-    await DepartmentSnapshotService.instance.updateAfterSave(
-      department: department,
-      mission: mission.id,
-      status: 'Review',
-      latestReport: reportName,
-      lastUpdated: DepartmentSnapshotService.timestamp(DateTime.now()),
-    );
-  }
-
+  /// Stops the demo Agent run. Any pending completion is discarded.
   void _handleStop() {
-    WorkflowService.instance.stopExecution();
+    if (!_awaitingAgent) return;
+    _mockRun++; // Discard the pending completion.
+    setState(() {
+      _awaitingAgent = false;
+      _streamingText = '';
+    });
   }
 
   /// Localized label for a Mission status. The Mission model itself stays
@@ -197,7 +158,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           // Top of Workspace: Current Mission
           _buildMissionCard(theme),
           const Divider(height: 1),
-          // Department + Model selectors
+          // Department selector
           ListenableBuilder(
             listenable: RuntimeFolderService.instance,
             builder: (context, _) => _buildSelectorBar(
@@ -205,12 +166,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               RuntimeFolderService.instance.departments,
             ),
           ),
-          const Divider(height: 1),
-          // Runtime Boot Log: real boot record (NOT a debug console)
-          _buildBootLog(theme),
-          const Divider(height: 1),
-          // Runtime Status: live execution status (NOT chat)
-          _buildRuntimeStatus(theme),
           const Divider(height: 1),
           // Markdown Preview: read-only document browser preview
           _buildMarkdownPreview(theme),
@@ -224,7 +179,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     );
   }
 
-  /// Top bar with Department and Model selectors.
+  /// Top bar with Department selector.
   Widget _buildSelectorBar(ThemeData theme, List<String> departments) {
     final t = LocalizationService.instance.t;
     return Padding(
@@ -251,31 +206,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               }).toList(),
               onChanged: (value) =>
                   RuntimeFolderService.instance.selectDepartment(value),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Icon(Icons.model_training_outlined, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 6),
-          Text(t('model'), style: theme.textTheme.bodyMedium),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButton<String>(
-              value: _selectedModel,
-              hint: Text(
-                _models.isEmpty ? t('no_local_models') : t('select'),
-                overflow: TextOverflow.ellipsis,
-              ),
-              isExpanded: true,
-              isDense: true,
-              items: _models.map((m) {
-                return DropdownMenuItem(
-                  value: m,
-                  child: Text(m, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: _models.isEmpty
-                  ? null
-                  : (value) => setState(() => _selectedModel = value),
             ),
           ),
         ],
@@ -390,141 +320,6 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     );
   }
 
-  /// Runtime Boot Log panel.
-  ///
-  /// Shows the real boot record produced by the RuntimeLoader while
-  /// executing the BootPlan. Every entry maps to a real document event:
-  /// nothing is faked. Collapsible; the collapsed state survives executions.
-  Widget _buildBootLog(ThemeData theme) {
-    return ListenableBuilder(
-      listenable: WorkflowService.instance,
-      builder: (context, _) {
-        final service = WorkflowService.instance;
-        final t = LocalizationService.instance.t;
-        final log = service.bootLog;
-        final Widget body;
-        if (log.isEmpty) {
-          body = Text(
-            t('no_boot_yet'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          );
-        } else {
-          body = ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 160),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: log.length,
-              itemBuilder: (context, index) {
-                return _BootLogLine(entry: log[index]);
-              },
-            ),
-          );
-        }
-        return _CollapsibleSection(
-          title: t('runtime_boot_log'),
-          expanded: _bootLogExpanded,
-          onToggle: () => setState(() => _bootLogExpanded = !_bootLogExpanded),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
-            child: body,
-          ),
-        );
-      },
-    );
-  }
-
-  /// Live Runtime execution status panel.
-  ///
-  /// Displays the Agent's current workflow: Runtime boot, current stage,
-  /// current file, current department, current model and execution status.
-  Widget _buildRuntimeStatus(ThemeData theme) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        WorkflowService.instance,
-        RuntimeFolderService.instance,
-        MissionService.instance,
-      ]),
-      builder: (context, _) {
-        final service = WorkflowService.instance;
-        final folderService = RuntimeFolderService.instance;
-        final t = LocalizationService.instance.t;
-        final currentMission = MissionService.instance.missionFor(
-          folderService.selectedDepartment ?? '',
-        );
-        return _CollapsibleSection(
-          title: t('runtime_status'),
-          expanded: _statusExpanded,
-          onToggle: () => setState(() => _statusExpanded = !_statusExpanded),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _StatusRow(
-                  label: t('runtime_boot'),
-                  value: service.bootCompleted
-                      ? t('completed')
-                      : (service.isRunning ? t('booting') : t('not_started')),
-                ),
-                _StatusRow(
-                  label: t('current_stage'),
-                  value: service.currentStage,
-                ),
-                _StatusRow(
-                  label: t('current_file'),
-                  value: service.currentRuntimeFile.isEmpty
-                      ? '—'
-                      : service.currentRuntimeFile,
-                ),
-                _StatusRow(
-                  label: t('current_workspace'),
-                  value: t('department_mode'),
-                ),
-                _StatusRow(
-                  label: t('current_department'),
-                  value: service.currentDepartment.isEmpty
-                      ? (_selectedDepartment ?? '—')
-                      : service.currentDepartment,
-                ),
-                _StatusRow(
-                  label: t('current_mission'),
-                  value: currentMission?.id ?? '—',
-                ),
-                _StatusRow(
-                  label: t('mission_status'),
-                  value: currentMission == null
-                      ? '—'
-                      : _missionStatusLabel(currentMission.status),
-                ),
-                _StatusRow(
-                  label: t('board_count'),
-                  value: '${folderService.boards.length}',
-                ),
-                _StatusRow(
-                  label: t('department_count'),
-                  value: '${folderService.departments.length}',
-                ),
-                _StatusRow(
-                  label: t('current_model'),
-                  value: _selectedModel ?? '—',
-                ),
-                _StatusRow(
-                  label: t('unsaved_changes'),
-                  value: service.hasUnsavedResult ? t('yes') : t('no'),
-                ),
-                _StatusRow(
-                  label: t('execution_status'),
-                  value: service.isRunning ? service.currentStage : t('idle'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 
   /// Read-only Markdown Preview.
   ///
@@ -624,16 +419,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
           ),
         ),
       if (_awaitingAgent)
-        ListenableBuilder(
-          listenable: WorkflowService.instance,
-          builder: (context, _) {
-            final service = WorkflowService.instance;
-            final text = service.markdown.isNotEmpty
-                ? service.markdown
-                : service.streamLines.join('\n');
-            return _MessageBubble(fromUser: false, text: text);
-          },
-        ),
+        _MessageBubble(fromUser: false, text: _streamingText),
       for (final entry in _entries.reversed)
         _MessageBubble(fromUser: entry.fromUser, text: entry.text),
     ];
@@ -672,42 +458,45 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
             textAlignVertical: TextAlignVertical.top,
           ),
           const SizedBox(height: 8),
-          ListenableBuilder(
-            listenable: WorkflowService.instance,
-            builder: (context, _) {
-              final service = WorkflowService.instance;
-              final running = service.isRunning;
-              // Save lights up only when the Agent has a result that has not
-              // been saved yet, and grays out again once the save succeeds.
-              final canSave = service.hasUnsavedResult && !running;
-              return Row(
+          if (_done)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8.0),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: running ? null : _handleExecute,
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text(t('execute')),
-                    ),
+                  Icon(
+                    Icons.check_circle_outline,
+                    size: 16,
+                    color: theme.colorScheme.tertiary,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: canSave ? _handleSave : null,
-                      icon: const Icon(Icons.save_outlined),
-                      label: Text(t('save')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: running ? _handleStop : null,
-                      icon: const Icon(Icons.stop),
-                      label: Text(t('stop')),
+                  const SizedBox(width: 6),
+                  Text(
+                    t('done'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.tertiary,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
-              );
-            },
+              ),
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _awaitingAgent ? null : _handleExecute,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(t('execute')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _awaitingAgent ? _handleStop : null,
+                  icon: const Icon(Icons.stop),
+                  label: Text(t('stop')),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -782,99 +571,12 @@ class _CollapsibleSection extends StatelessWidget {
   }
 }
 
-/// A single line in the Runtime Boot Log.
-class _BootLogLine extends StatelessWidget {
-  final BootLogEntry entry;
-
-  const _BootLogLine({required this.entry});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = LocalizationService.instance.t;
-
-    final String text;
-    final Color? color;
-    switch (entry.status) {
-      case BootLogStatus.loading:
-        text = t('boot_loading', [entry.document]);
-        color = theme.colorScheme.primary;
-      case BootLogStatus.loaded:
-        text = t('loaded_doc', [entry.document]);
-        color = theme.colorScheme.tertiary;
-      case BootLogStatus.missing:
-        text = t('missing_doc', [entry.document]);
-        color = theme.colorScheme.error;
-      case BootLogStatus.workspace:
-        text = t('loading_workspace');
-        color = theme.colorScheme.primary;
-      case BootLogStatus.workspaceDone:
-        text = t('loaded_workspace_files', ['${entry.loadedCount}']);
-        color = theme.colorScheme.tertiary;
-      case BootLogStatus.complete:
-        text = t('boot_complete', ['${entry.loadedCount}']);
-        color = null;
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.0),
-      child: Text(
-        text,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: color,
-          fontWeight: entry.status == BootLogStatus.complete
-              ? FontWeight.bold
-              : null,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
-
 /// A single label/value row in the Current Mission card.
 class _MissionField extends StatelessWidget {
   final String label;
   final String value;
 
   const _MissionField({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A single label/value row in the Runtime Status panel.
-class _StatusRow extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _StatusRow({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
