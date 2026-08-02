@@ -52,5 +52,5 @@ Rule: one feature = one commit. After each commit: this file is updated,
 
 ## Final
 
-- [ ] `flutter analyze` clean, `flutter test` green, `flutter build linux --release` OK
-- [ ] Report completion vs the ~90% SPEC-001 target
+- [x] `flutter analyze` clean, `flutter test` green, `flutter build linux --release` OK
+- [x] Report completion vs the ~90% SPEC-001 target

@@ -73,6 +73,20 @@ void main() {
       findsOneWidget,
     );
 
+    // Auto-save: the completed run is written back to the Runtime Reports
+    // folder and the sidebar picks it up.
+    final reportsDir = Directory(
+      '${root.path}/04_Workspace/Departments/Product/Reports',
+    );
+    final reportFiles = reportsDir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.md') && f.path.contains('PR-'))
+        .toList();
+    expect(reportFiles, isNotEmpty);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Recent', skipOffstage: false), findsOneWidget);
+
     // 2) Open another tab via the "+" button.
     await tester.tap(find.byIcon(Icons.add));
     await tester.pump();

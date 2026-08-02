@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drag-to-reorder browser tabs (the active tab follows the dragged tab).
 - Performance: MarkdownView memoizes parsed spans so rebuilds and streamed
   tokens do not re-parse unchanged content.
+- Conversation flow test now verifies auto-save: the completed run is written
+  back to the Runtime Reports folder and the Recent sidebar section appears.
 
 ---
 
