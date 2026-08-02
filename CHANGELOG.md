@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tokens do not re-parse unchanged content.
 - Conversation flow test now verifies auto-save: the completed run is written
   back to the Runtime Reports folder and the Recent sidebar section appears.
+- `docs/PR40-48_Workbench-v1.0-Report.md`: full v1.0 implementation report.
 
 ---
 
