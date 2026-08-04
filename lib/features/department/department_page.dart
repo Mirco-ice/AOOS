@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../runtime/runtime.dart';
 import '../../shared/framework/page_controller.dart';
+import '../../shared/services/runtime_folder_service.dart';
+import '../../shared/services/department_router.dart';
 
 class DepartmentPage extends StatefulWidget {
   const DepartmentPage({super.key});
@@ -81,8 +83,8 @@ class _DepartmentPageState extends State<DepartmentPage> with PageControllerMixi
 
   @override
   Widget build(BuildContext context) {
-    final service = context.watch<RuntimeService>();
     final theme = Theme.of(context);
+    final service = context.watch<RuntimeService>();
     var depts = service.getByType(RuntimeObjectType.department);
 
     if (_searchQuery.isNotEmpty) {
@@ -181,7 +183,7 @@ class _DepartmentPageState extends State<DepartmentPage> with PageControllerMixi
             ...depts.map(
               (obj) => Padding(
                 padding: const EdgeInsets.only(bottom: 12.0),
-                child: _DepartmentCard(object: obj),
+                child: _DepartmentCard(object: obj, department: obj.title),
               ),
             ),
         ],
@@ -210,8 +212,9 @@ class _FilterChip extends StatelessWidget {
 
 class _DepartmentCard extends StatelessWidget {
   final RuntimeObject object;
+  final String department;
 
-  const _DepartmentCard({required this.object});
+  const _DepartmentCard({required this.object, required this.department});
 
   @override
   Widget build(BuildContext context) {
@@ -219,31 +222,55 @@ class _DepartmentCard extends StatelessWidget {
     final service = context.watch<RuntimeService>();
     final isSelected = service.selectedObject?.id == object.id;
 
-    return ListTile(
-      leading: Icon(
-        Icons.business,
-        color: theme.colorScheme.primary,
-        size: 32,
-      ),
-      title: Text(
-        object.title,
-        style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 4),
-          Text('Head: ${object.metadata['head'] ?? 'Unknown'}'),
-          Text('Members: ${object.metadata['members'] ?? 0}'),
-        ],
-      ),
-      trailing: _StatusChip(status: object.status),
-      selected: isSelected,
-      selectedTileColor: theme.colorScheme.primaryContainer,
-      onTap: () {
-        service.selectObject(isSelected ? null : object);
+    return FutureBuilder<bool>(
+      future: _checkWorkspaceExists(department),
+      builder: (context, snapshot) {
+        final workspaceExists = snapshot.data ?? true;
+        
+        return ListTile(
+          leading: Icon(
+            Icons.business,
+            color: theme.colorScheme.primary,
+            size: 32,
+          ),
+          title: Text(
+            object.title,
+            style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text('Head: ${object.metadata['head'] ?? 'Unknown'}'),
+              Text('Members: ${object.metadata['members'] ?? 0}'),
+              if (!workspaceExists) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Workspace will be created when you open this department',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          trailing: _StatusChip(status: object.status),
+          selected: isSelected,
+          selectedTileColor: theme.colorScheme.primaryContainer,
+          onTap: workspaceExists
+              ? () {
+                  service.selectObject(object);
+                  context.read<RuntimeFolderService>().selectDepartment(object.title);
+                  // Navigation handled by WorkspaceLayout tabs
+                }
+              : null,
+        );
       },
     );
+  }
+
+  Future<bool> _checkWorkspaceExists(String department) async {
+    return DepartmentRouter().workspaceExists(department);
   }
 }
 

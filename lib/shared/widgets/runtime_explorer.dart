@@ -5,6 +5,7 @@ import '../localization/localization_service.dart';
 import '../services/markdown_preview_service.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_guard_service.dart';
+import '../services/runtime_loader_service.dart';
 import '../services/runtime_metadata_service.dart';
 import '../services/runtime_relation_service.dart';
 
@@ -13,15 +14,28 @@ import '../services/runtime_relation_service.dart';
 /// Read-only: folders and Markdown files only. No editing, copying or
 /// importing.
 ///
+/// Single-click previews a Markdown file in the Workbench; double-click opens
+/// it in a new center tab ([onOpenInTab]).
+///
 /// The Explorer always reflects the Runtime automatically: when a report is
 /// saved back to Runtime it refreshes, expands the Reports folder, selects the
 /// new file and previews it. No manual Refresh is ever needed.
+///
+/// Runtime Objects are never hardcoded here: they are read from the in-memory
+/// Runtime Index built by [RuntimeLoaderService] when a Runtime is opened.
 class RuntimeExplorer extends StatefulWidget {
-  const RuntimeExplorer({super.key});
+  const RuntimeExplorer({super.key, this.onOpenInTab});
+
+  /// Called when a Markdown file is double-clicked; the Workbench opens it in
+  /// a new center tab.
+  final ValueChanged<File>? onOpenInTab;
 
   @override
   State<RuntimeExplorer> createState() => _RuntimeExplorerState();
 }
+
+/// What the Explorer shows after a Runtime is loaded.
+enum _ExplorerView { objects, folders }
 
 class _RuntimeExplorerState extends State<RuntimeExplorer> {
   /// Directory paths currently expanded in the tree.
@@ -30,10 +44,14 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
   /// The Runtime Root the expanded set belongs to.
   String? _expandedRoot;
 
+  /// The currently shown view once a Runtime is loaded.
+  _ExplorerView _view = _ExplorerView.objects;
+
   @override
   void initState() {
     super.initState();
     RuntimeFolderService.instance.addListener(_onRuntimeChanged);
+    RuntimeLoaderService.instance.addListener(_onLoaderChanged);
     MarkdownPreviewService.instance.addListener(_onPreviewChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncGuard();
@@ -43,8 +61,14 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
   @override
   void dispose() {
     RuntimeFolderService.instance.removeListener(_onRuntimeChanged);
+    RuntimeLoaderService.instance.removeListener(_onLoaderChanged);
     MarkdownPreviewService.instance.removeListener(_onPreviewChanged);
     super.dispose();
+  }
+
+  /// Rebuilds when the load status of the RuntimeLoader changes.
+  void _onLoaderChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Reacts to Runtime changes: a new folder was picked or a document was
@@ -132,7 +156,7 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
         children: [
           // Header
           Padding(
-            padding: const EdgeInsets.all(12.0),
+            padding: const EdgeInsets.fromLTRB(12.0, 8.0, 4.0, 8.0),
             child: Row(
               children: [
                 Icon(
@@ -150,10 +174,19 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                IconButton(
+                  onPressed: _openRuntime,
+                  tooltip: t('open_runtime'),
+                  icon: const Icon(Icons.folder_open),
+                  iconSize: 18,
+                ),
               ],
             ),
           ),
           const Divider(height: 1),
+          // Loader status strip: reflects the RuntimeLoader (none/loading/
+          // loaded/error). Read-only indicator, never drives the Runtime.
+          const _LoaderStatusStrip(),
           // Unknown-folder warning from the Runtime Guard (filesystem concern
           // shown in the Explorer, never in Governance).
           ListenableBuilder(
@@ -169,15 +202,203 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
             },
           ),
           // Body
-          Expanded(
-            child: service.hasFolder
-                ? _buildTree(theme, service)
-                : _buildEmptyState(theme, service),
-          ),
+          Expanded(child: _buildBody(theme, service)),
           // Read-only metadata readout for the selected object.
           const _ObjectMetadataReadout(),
         ],
       ),
+    );
+  }
+
+  /// Opens the native folder picker through the RuntimeLoader and, when the
+  /// chosen folder fails validation, shows the load-error dialog.
+  Future<void> _openRuntime() async {
+    final loader = RuntimeLoaderService.instance;
+    final ok = await loader.openRuntime();
+    if (!ok && mounted && loader.status == RuntimeLoadStatus.error) {
+      await _showLoadErrorDialog(loader.error);
+    }
+  }
+
+  /// Validation-error dialog shown when the chosen folder is not a Runtime.
+  Future<void> _showLoadErrorDialog(String message) async {
+    final t = LocalizationService.instance.t;
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t('runtime_invalid')),
+        content: Text(
+          message.isEmpty ? t('runtime_invalid_desc') : message,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(t('close')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(t('open_runtime')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Builds the Explorer body from the RuntimeLoader status. Runtime Objects
+  /// come from the loader index (never hardcoded); the folder tree remains a
+  /// read-only filesystem browse.
+  Widget _buildBody(ThemeData theme, RuntimeFolderService service) {
+    final loader = RuntimeLoaderService.instance;
+    switch (loader.status) {
+      case RuntimeLoadStatus.loading:
+        return _buildLoading(theme);
+      case RuntimeLoadStatus.error:
+        return _buildLoadError(theme, loader);
+      case RuntimeLoadStatus.loaded:
+        return _buildLoaded(theme, service, loader);
+      case RuntimeLoadStatus.none:
+        return service.hasFolder
+            ? _buildTree(theme, service)
+            : _buildEmptyState(theme, service);
+    }
+  }
+
+  /// Loading indicator shown while a Runtime is being validated/indexed.
+  Widget _buildLoading(ThemeData theme) {
+    final t = LocalizationService.instance.t;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(height: 12),
+          Text(t('runtime_loading'), style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+
+  /// Validation failure panel with the reason and an Open Runtime retry.
+  Widget _buildLoadError(ThemeData theme, RuntimeLoaderService loader) {
+    final t = LocalizationService.instance.t;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 40,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(height: 12),
+            Text(t('runtime_invalid'), style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            Text(
+              loader.error.isEmpty ? t('runtime_invalid_desc') : loader.error,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _openRuntime,
+              icon: const Icon(Icons.folder_open),
+              label: Text(t('open_runtime')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Loaded view: Runtime Objects from the loader index plus a switch to the
+  /// folder tree.
+  Widget _buildLoaded(
+    ThemeData theme,
+    RuntimeFolderService service,
+    RuntimeLoaderService loader,
+  ) {
+    final t = LocalizationService.instance.t;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 4.0),
+          child: Row(
+            children: [
+              _ExplorerViewChip(
+                label: t('runtime_objects'),
+                isSelected: _view == _ExplorerView.objects,
+                onTap: () => setState(() => _view = _ExplorerView.objects),
+              ),
+              const SizedBox(width: 4),
+              _ExplorerViewChip(
+                label: t('runtime_folders'),
+                isSelected: _view == _ExplorerView.folders,
+                onTap: () => setState(() => _view = _ExplorerView.folders),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _view == _ExplorerView.objects
+              ? _buildObjectsList(theme, loader)
+              : _buildTree(theme, service),
+        ),
+      ],
+    );
+  }
+
+  /// Runtime Objects read from the in-memory Runtime Index, grouped by
+  /// Object Type. Tapping an object selects and previews its Markdown file.
+  Widget _buildObjectsList(ThemeData theme, RuntimeLoaderService loader) {
+    final t = LocalizationService.instance.t;
+    if (loader.index.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Text(
+            t('no_runtime_objects'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final byType = <String, List<RuntimeIndexEntry>>{};
+    for (final entry in loader.index) {
+      byType.putIfAbsent(entry.objectType, () => []).add(entry);
+    }
+    final types = byType.keys.toList()..sort();
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      children: [
+        for (final type in types) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12.0, 8.0, 12.0, 2.0),
+            child: Text(
+              type,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          for (final entry in byType[type]!)
+            _ObjectTile(entry: entry, onOpenInTab: widget.onOpenInTab),
+        ],
+      ],
     );
   }
 
@@ -199,9 +420,9 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
             Text(t('no_runtime_selected'), style: theme.textTheme.bodyMedium),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: service.openFolderPicker,
+              onPressed: _openRuntime,
               icon: const Icon(Icons.folder_open),
-              label: Text(t('open_runtime_folder')),
+              label: Text(t('open_runtime')),
             ),
           ],
         ),
@@ -237,8 +458,161 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
             isRoot: true,
             expandedPaths: _expandedPaths,
             onToggle: _togglePath,
+            onOpenInTab: widget.onOpenInTab,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Thin status strip reflecting the RuntimeLoader state. Read-only: it only
+/// reports whether a Runtime is being loaded, is loaded, or failed validation.
+class _LoaderStatusStrip extends StatelessWidget {
+  const _LoaderStatusStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final t = LocalizationService.instance.t;
+    final loader = RuntimeLoaderService.instance;
+
+    return ListenableBuilder(
+      listenable: loader,
+      builder: (context, _) {
+        final (String? text, Color color) = switch (loader.status) {
+          RuntimeLoadStatus.loading => (
+              t('runtime_loading'),
+              theme.colorScheme.primary,
+            ),
+          RuntimeLoadStatus.error => (
+              t('runtime_load_failed'),
+              theme.colorScheme.error,
+            ),
+          RuntimeLoadStatus.loaded => (
+              '${loader.index.length} ${t('runtime_objects')}',
+              theme.colorScheme.primary,
+            ),
+          RuntimeLoadStatus.none => (null, theme.colorScheme.primary),
+        };
+        if (text == null) return const SizedBox.shrink();
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 6.0),
+          child: Row(
+            children: [
+              Icon(
+                loader.status == RuntimeLoadStatus.error
+                    ? Icons.error_outline
+                    : Icons.info_outline,
+                size: 13,
+                color: color,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.labelSmall?.copyWith(color: color),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A small selectable chip used to switch between the Objects and Folders
+/// views of a loaded Runtime.
+class _ExplorerViewChip extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _ExplorerViewChip({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4.0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? theme.colorScheme.secondaryContainer
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(4.0),
+        ),
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: isSelected
+                ? theme.colorScheme.onSecondaryContainer
+                : theme.colorScheme.onSurfaceVariant,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A single Runtime Object from the loader index. Tapping it selects and
+/// previews its Markdown file in the Workbench; double-tapping opens it in a
+/// new center tab.
+class _ObjectTile extends StatelessWidget {
+  final RuntimeIndexEntry entry;
+  final ValueChanged<File>? onOpenInTab;
+
+  const _ObjectTile({required this.entry, this.onOpenInTab});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final service = RuntimeFolderService.instance;
+    final root = service.rootPath;
+    return GestureDetector(
+      onDoubleTap: () {
+        if (root == null || root.isEmpty) return;
+        onOpenInTab?.call(File('$root/${entry.relativePath}'));
+      },
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12.0),
+          leading: Icon(
+            Icons.description_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          title: Text(
+            entry.id,
+            style: theme.textTheme.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            entry.relativePath,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: () {
+            if (root == null || root.isEmpty) return;
+            final file = File('$root/${entry.relativePath}');
+            service.selectFile(file);
+            MarkdownPreviewService.instance.open(file);
+          },
+        ),
       ),
     );
   }
@@ -252,6 +626,9 @@ class _RuntimeExplorerState extends State<RuntimeExplorer> {
 /// When [expandedPaths] and [onToggle] are provided the expand/collapse state
 /// is controlled by the parent (used by the Runtime Explorer to auto-expand);
 /// otherwise the node manages its own state.
+///
+/// Markdown files single-click to preview and double-click to open in a new
+/// center tab ([onOpenInTab]).
 class RuntimeTreeNode extends StatefulWidget {
   final RuntimeFolderService service;
   final RuntimeFolderEntry entry;
@@ -263,6 +640,9 @@ class RuntimeTreeNode extends StatefulWidget {
   /// Called with the toggled directory path, when in controlled mode.
   final ValueChanged<String>? onToggle;
 
+  /// Called when a Markdown file is double-clicked, to open it in a new tab.
+  final ValueChanged<File>? onOpenInTab;
+
   const RuntimeTreeNode({
     super.key,
     required this.service,
@@ -270,6 +650,7 @@ class RuntimeTreeNode extends StatefulWidget {
     this.isRoot = false,
     this.expandedPaths,
     this.onToggle,
+    this.onOpenInTab,
   });
 
   @override
@@ -321,50 +702,58 @@ class _RuntimeTreeNodeState extends State<RuntimeTreeNode> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ListTile(
-          onTap: widget.entry.isDirectory
-              ? _toggle
-              : widget.entry.isMarkdown
-                  ? () {
-                      widget.service
-                          .selectFile(File(widget.entry.path));
-                      MarkdownPreviewService.instance
-                          .open(File(widget.entry.path));
-                    }
-                  : null,
-          selected: isSelected,
-          selectedTileColor: theme.colorScheme.primaryContainer
-              .withValues(alpha: 0.4),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-          leading: widget.entry.isDirectory
-              ? SizedBox(
-                  width: 20,
-                  child: Icon(
-                    _isExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+        GestureDetector(
+          onDoubleTap: widget.entry.isMarkdown
+              ? () => widget.onOpenInTab?.call(File(widget.entry.path))
+              : null,
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListTile(
+              onTap: widget.entry.isDirectory
+                  ? _toggle
+                  : widget.entry.isMarkdown
+                      ? () {
+                          widget.service
+                              .selectFile(File(widget.entry.path));
+                          MarkdownPreviewService.instance
+                              .open(File(widget.entry.path));
+                        }
+                      : null,
+              selected: isSelected,
+              selectedTileColor: theme.colorScheme.primaryContainer
+                  .withValues(alpha: 0.4),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
+              leading: widget.entry.isDirectory
+                  ? SizedBox(
+                      width: 20,
+                      child: Icon(
+                        _isExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  : const SizedBox(width: 20),
+              title: Row(
+                children: [
+                  Icon(
+                    _getIcon(widget.entry),
+                    size: 18,
+                    color: widget.entry.isDirectory
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
                   ),
-                )
-              : const SizedBox(width: 20),
-          title: Row(
-            children: [
-              Icon(
-                _getIcon(widget.entry),
-                size: 18,
-                color: widget.entry.isDirectory
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      widget.entry.name,
+                      style: theme.textTheme.bodySmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  widget.entry.name,
-                  style: theme.textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
         if (_isExpanded && hasChildren)
@@ -379,6 +768,7 @@ class _RuntimeTreeNodeState extends State<RuntimeTreeNode> {
                     entry: child,
                     expandedPaths: widget.expandedPaths,
                     onToggle: widget.onToggle,
+                    onOpenInTab: widget.onOpenInTab,
                   ),
               ],
             ),

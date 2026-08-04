@@ -12,6 +12,9 @@ class ConversationEntry {
 
 /// A chat-style message bubble shared by the Department and the Board
 /// conversations.
+///
+/// Messages are chat bubbles: plain selectable text on both sides. A Markdown
+/// document is never rendered inside a conversation.
 class ConversationBubble extends StatelessWidget {
   final bool fromUser;
   final String text;

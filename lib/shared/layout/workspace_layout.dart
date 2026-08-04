@@ -4,17 +4,27 @@ import 'package:flutter/material.dart';
 import '../framework/command_manager.dart';
 import '../framework/keyboard_handler.dart';
 import '../localization/localization_service.dart';
+import '../services/model_service.dart';
 import '../services/runtime_folder_service.dart';
+import '../services/runtime_loader_service.dart';
 import '../widgets/board_workspace.dart';
+import '../widgets/conversation_list_panel.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/custom_status_bar.dart';
+import '../widgets/department_workspace.dart';
 import '../widgets/runtime_explorer.dart';
+import '../widgets/runtime_preview_panel.dart';
+import '../widgets/runtime_properties_panel.dart';
 import '../widgets/workspace_panel.dart';
+import '../widgets/workspace_tabs.dart';
 
 /// Main workspace shell with three resizable panels:
-///   LEFT   = Governance / Organization (Board, Departments)
-///   CENTER = Conversation Workspace (primary, largest)
+///   LEFT   = Conversation List (grouped by Department)
+///   CENTER = Tabbed Conversation Workspace (primary, largest)
 ///   RIGHT  = Runtime Explorer (browse only)
+///
+/// PR39: the center panel is a browser-style tab bar (`Board │ PR38 │ +`).
+/// Each tab keeps its own Conversation alive; switching tabs preserves state.
 class WorkspaceLayout extends StatefulWidget {
   const WorkspaceLayout({super.key});
 
@@ -23,7 +33,7 @@ class WorkspaceLayout extends StatefulWidget {
 }
 
 class _WorkspaceLayoutState extends State<WorkspaceLayout> {
-  static const double _defaultFraction = 0.20;
+  static const double _defaultFraction = 0.25;
   static const double _minFraction = 0.10;
   static const double _minCenterFraction = 0.20;
 
@@ -33,11 +43,126 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   double _leftFraction = _defaultFraction;
   double _rightFraction = _defaultFraction;
 
+  // Whether the left Conversation sidebar is collapsed to a rail.
+  bool _leftCollapsed = false;
+  static const double _leftRailWidth = 40.0;
+
+  // Center tabs. The Board tab is pinned and always present.
+  final List<WorkspaceTabInfo> _tabs = <WorkspaceTabInfo>[
+    const WorkspaceTabInfo(
+      id: 'board',
+      title: '',
+      kind: WorkspaceTabKind.board,
+    ),
+  ];
+  int _activeIndex = 0;
+
   @override
   void initState() {
     super.initState();
     _commandManager = CommandManager();
     _registerDefaultCommands();
+    // Detect local AI models on launch so Execute uses the real Agent out of
+    // the box; the app bar selector updates when the list changes.
+    ModelService.instance.refresh();
+  }
+
+  /// Opens [tab]: activates an existing tab with the same [WorkspaceTabInfo.id]
+  /// or adds a new one and makes it active.
+  void _openTab(WorkspaceTabInfo tab) {
+    setState(() {
+      final existing = _tabs.indexWhere((t) => t.id == tab.id);
+      if (existing >= 0) {
+        _activeIndex = existing;
+      } else {
+        _tabs.add(tab);
+        _activeIndex = _tabs.length - 1;
+      }
+    });
+  }
+
+  /// Board tab (pinned, always present).
+  void _openBoard() {
+    _openTab(const WorkspaceTabInfo(
+      id: 'board',
+      title: '',
+      kind: WorkspaceTabKind.board,
+    ));
+  }
+
+  /// A Conversation tab for [department], titled by the department name (M3).
+  /// Opening any report of a department switches to that department's tab.
+  void _openConversation(String department) {
+    _openTab(WorkspaceTabInfo(
+      id: 'conversation:$department',
+      title: department,
+      kind: WorkspaceTabKind.conversation,
+      department: department,
+    ));
+  }
+
+  /// A read-only Markdown document opened from the Runtime Explorer.
+  void _openDocument(File file) {
+    _openTab(WorkspaceTabInfo(
+      id: 'document:${file.path}',
+      title: file.path.split(RegExp(r'[/\\]')).last,
+      kind: WorkspaceTabKind.document,
+      file: file,
+    ));
+  }
+
+  /// Adds a new Conversation tab.
+  ///
+  /// D3: it follows the currently selected sidebar Department — pinned to it
+  /// and titled by it. With no department selected it is a generic
+  /// 'New Conversation' tab that follows the global selection.
+  void _addConversationTab() {
+    setState(() {
+      final t = LocalizationService.instance.t;
+      final dept = RuntimeFolderService.instance.selectedDepartment;
+      final pinned = dept != null && dept.isNotEmpty;
+      _tabs.add(WorkspaceTabInfo(
+        id: 'conversation:new:${DateTime.now().microsecondsSinceEpoch}',
+        title: pinned ? dept : t('new_conversation'),
+        kind: WorkspaceTabKind.conversation,
+        department: pinned ? dept : null,
+      ));
+      _activeIndex = _tabs.length - 1;
+    });
+  }
+
+  /// Closes the tab at [index]. The pinned Board tab cannot be closed.
+  void _closeTab(int index) {
+    if (index >= _tabs.length || !_tabs[index].isClosable) return;
+    setState(() {
+      _tabs.removeAt(index);
+      if (_activeIndex >= _tabs.length) {
+        _activeIndex = _tabs.length - 1;
+      }
+    });
+  }
+
+  /// Collapses or restores the left Conversation sidebar.
+  void _toggleLeftCollapsed() {
+    setState(() => _leftCollapsed = !_leftCollapsed);
+  }
+
+  /// Moves the tab at [from] to [to], keeping the active tab focused.
+  void _reorderTabs(int from, int to) {
+    if (from < 0 || from >= _tabs.length || to < 0 || to >= _tabs.length) {
+      return;
+    }
+    setState(() {
+      final tab = _tabs.removeAt(from);
+      _tabs.insert(to, tab);
+      _activeIndex = to;
+    });
+  }
+
+  @override
+  void dispose() {
+    _commandManager.dispose();
+    super.dispose();
   }
 
   void _registerDefaultCommands() {
@@ -46,7 +171,13 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       id: CommandIds.refresh,
       label: t('refresh'),
       icon: Icons.refresh,
-      onExecute: () {},
+      onExecute: _refreshRuntime,
+    ));
+    _commandManager.register(WorkspaceCommand(
+      id: CommandIds.newObject,
+      label: t('new_conversation'),
+      icon: Icons.add,
+      onExecute: _addConversationTab,
     ));
     _commandManager.register(WorkspaceCommand(
       id: CommandIds.search,
@@ -60,6 +191,14 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       icon: Icons.close,
       onExecute: () {},
     ));
+  }
+
+  /// Re-lists the Runtime: reloads the index when a Runtime is open so the
+  /// Explorer and sidebar pick up any filesystem changes.
+  void _refreshRuntime() {
+    final root = RuntimeFolderService.instance.rootPath;
+    if (root == null || root.isEmpty) return;
+    RuntimeLoaderService.instance.load(root);
   }
 
   @override
@@ -78,40 +217,58 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                   final rightWidth = totalWidth * _rightFraction;
                   return Row(
                     children: [
-                      SizedBox(
-                        width: leftWidth,
-                        child: const _GovernancePanel(),
-                      ),
+                      if (_leftCollapsed)
+                        _CollapsedRail(onExpand: _toggleLeftCollapsed)
+                      else
+                        SizedBox(
+                          width: leftWidth,
+                          child: ConversationListPanel(
+                            onOpenBoard: _openBoard,
+                            onOpenConversation: _openConversation,
+                            onOpenDocument: _openDocument,
+                            onCollapse: _toggleLeftCollapsed,
+                          ),
+                        ),
                       _PanelDivider(
-                        onHorizontalDragUpdate: (dx) {
-                          setState(() {
-                            _leftFraction = (_leftFraction + dx / totalWidth)
-                                .clamp(
-                              _minFraction,
-                              1 - _rightFraction - _minCenterFraction,
-                            )
-                                .toDouble();
-                          });
-                        },
+                        onHorizontalDragUpdate: _leftCollapsed
+                            ? null
+                            : (dx) {
+                                setState(() {
+                                  _leftFraction = (_leftFraction +
+                                          dx / totalWidth)
+                                      .clamp(
+                                    _minFraction,
+                                    1 - _rightFraction - _minCenterFraction,
+                                  )
+                                      .toDouble();
+                                });
+                              },
                       ),
-                      // Center panel: the Board and the Department are two
-                      // different products with entirely different layouts.
-                      // Both stay alive so their state survives switching.
+                      // Center panel: browser-style tabs. Each tab stays alive
+                      // so its Conversation state survives switching.
                       Expanded(
-                        child: ListenableBuilder(
-                          listenable: RuntimeFolderService.instance,
-                          builder: (context, _) {
-                            final isBoard =
-                                RuntimeFolderService.instance.workspaceMode ==
-                                    WorkspaceMode.board;
-                            return IndexedStack(
-                              index: isBoard ? 0 : 1,
-                              children: const [
-                                BoardWorkspace(),
-                                WorkspacePanel(),
-                              ],
-                            );
-                          },
+                        child: Column(
+                          children: [
+                            WorkspaceTabBar(
+                              tabs: _tabs,
+                              activeIndex: _activeIndex,
+                              onSelect: (i) =>
+                                  setState(() => _activeIndex = i),
+                              onClose: _closeTab,
+                              onAdd: _addConversationTab,
+                              onReorder: _reorderTabs,
+                            ),
+                            const Divider(height: 1),
+                            Expanded(
+                              child: IndexedStack(
+                                index: _activeIndex,
+                                children: [
+                                  for (final tab in _tabs)
+                                    _buildTabContent(tab),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       _PanelDivider(
@@ -128,7 +285,15 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
                       ),
                       SizedBox(
                         width: rightWidth,
-                        child: const RuntimeExplorer(),
+                        child: Column(
+                          children: [
+                            Expanded(child: RuntimeExplorer(onOpenInTab: _openDocument)),
+                            const Divider(height: 1),
+                            const RuntimePreviewPanel(),
+                            const Divider(height: 1),
+                            const RuntimePropertiesPanel(),
+                          ],
+                        ),
                       ),
                     ],
                   );
@@ -141,13 +306,33 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
       ),
     );
   }
+
+  /// Builds the content widget for [tab]. Board and Conversation tabs keep
+  /// their own state; Document tabs are read-only Markdown viewers.
+  Widget _buildTabContent(WorkspaceTabInfo tab) {
+    switch (tab.kind) {
+      case WorkspaceTabKind.board:
+        return BoardWorkspace(onOpenDepartment: _openConversation);
+      case WorkspaceTabKind.conversation:
+        final department = tab.department;
+        if (department == null || department.isEmpty) {
+          return WorkspacePanel(onOpenDocument: _openDocument);
+        }
+        return DepartmentWorkspace(
+          department: department,
+          onOpenDocument: _openDocument,
+        );
+      case WorkspaceTabKind.document:
+        return DocumentTab(file: tab.file!);
+    }
+  }
 }
 
 /// Draggable divider between two panels.
 class _PanelDivider extends StatelessWidget {
-  final ValueChanged<double> onHorizontalDragUpdate;
+  final ValueChanged<double>? onHorizontalDragUpdate;
 
-  const _PanelDivider({required this.onHorizontalDragUpdate});
+  const _PanelDivider({this.onHorizontalDragUpdate});
 
   @override
   Widget build(BuildContext context) {
@@ -156,8 +341,9 @@ class _PanelDivider extends StatelessWidget {
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (details) =>
-            onHorizontalDragUpdate(details.delta.dx),
+        onHorizontalDragUpdate: onHorizontalDragUpdate == null
+            ? null
+            : (details) => onHorizontalDragUpdate!(details.delta.dx),
         child: Container(
           width: 8,
           color: Colors.transparent,
@@ -173,364 +359,29 @@ class _PanelDivider extends StatelessWidget {
   }
 }
 
-/// LEFT panel: Governance / Organization.
-/// Displays the Board (`01_Governance`) and the Departments
-/// (`04_Workspace/Departments`) straight from the real Runtime folder.
-class _GovernancePanel extends StatelessWidget {
-  const _GovernancePanel();
+/// Narrow vertical rail shown instead of the Conversation sidebar when it is
+/// collapsed. Tapping the chevron restores the sidebar.
+class _CollapsedRail extends StatelessWidget {
+  final VoidCallback onExpand;
 
-  /// Prompts for a name and creates a real Department folder + README in the
-  /// Runtime. Returns true when created, false when cancelled or failed.
-  Future<bool> _createDepartment(BuildContext context) async {
-    final service = RuntimeFolderService.instance;
-    final t = LocalizationService.instance.t;
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(t('new_department')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: t('department_name'),
-            hintText: t('dept_name_hint'),
-          ),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: Text(t('create')),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
-    final trimmed = name?.trim() ?? '';
-    if (trimmed.isEmpty) return false;
-
-    final created = await service.createDepartment(trimmed);
-    if (created) service.selectDepartment(trimmed);
-    return created;
-  }
-
-  /// The `01_Governance` folder in the Runtime root, when present.
-  RuntimeFolderEntry? _findBoardFolder(RuntimeFolderService service) {
-    final root = service.rootPath;
-    if (root == null || root.isEmpty) return null;
-    for (final entry in service.listChildren(root)) {
-      if (entry.isDirectory &&
-          entry.name == RuntimeFolderService.governanceFolder) {
-        return entry;
-      }
-    }
-    return null;
-  }
+  const _CollapsedRail({required this.onExpand});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final service = RuntimeFolderService.instance;
-    final t = LocalizationService.instance.t;
-
-    return ListenableBuilder(
-      listenable: service,
-      builder: (context, _) {
-        final boardFolder = _findBoardFolder(service);
-        final departments = service.departments;
-
-        return Container(
-          color: theme.colorScheme.surfaceDim,
-          child: Column(
-            children: [
-              // Header
-              Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.account_balance_outlined,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        t('governance'),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-
-              // + New Department button
-              Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: service.hasFolder
-                        ? () => _createDepartment(context)
-                        : null,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: Text(t('new_department')),
-                  ),
-                ),
-              ),
-              const Divider(height: 1),
-
-              // Board + Departments tree
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(vertical: 4.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _GovernanceSectionHeader(title: t('board')),
-                      if (boardFolder == null)
-                        _EmptyRow(t('no_board'))
-                      else
-                        _GovernanceBoardNode(
-                          service: service,
-                          folderName: boardFolder.name,
-                        ),
-                      const Divider(height: 1),
-                      _GovernanceSectionHeader(title: t('departments')),
-                      if (departments.isEmpty)
-                        _EmptyRow(t('no_departments'))
-                      else
-                        for (final name in departments)
-                          _GovernanceDepartmentNode(
-                            service: service,
-                            name: name,
-                          ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// Small section header inside the Governance panel.
-class _GovernanceSectionHeader extends StatelessWidget {
-  final String title;
-
-  const _GovernanceSectionHeader({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-      child: Text(
-        title,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-}
-
-/// Empty placeholder row.
-class _EmptyRow extends StatelessWidget {
-  final String text;
-
-  const _EmptyRow(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-      child: Text(
-        text,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
-/// A single selectable Board Workspace node in the Governance panel.
-///
-/// Tapping the Board selects it as the active workspace (switching the
-/// WorkspaceMode to board and clearing the selected Department). The Board is
-/// not browsed like a folder tree: it is a workspace that governs.
-class _GovernanceBoardNode extends StatelessWidget {
-  final RuntimeFolderService service;
-  final String folderName;
-
-  const _GovernanceBoardNode({
-    required this.service,
-    required this.folderName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = LocalizationService.instance.t;
-    final selected = service.workspaceMode == WorkspaceMode.board;
-    return ListTile(
-      dense: true,
-      selected: selected,
-      selectedTileColor: theme.colorScheme.primaryContainer
-          .withValues(alpha: 0.4),
-      onTap: () => service.selectBoard(),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-      leading: Icon(
-        Icons.account_balance_outlined,
-        size: 16,
-        color: selected
-            ? theme.colorScheme.primary
-            : theme.colorScheme.onSurfaceVariant,
-      ),
-      title: Text(
-        t('board_workspace'),
-        style: theme.textTheme.bodySmall?.copyWith(
-          fontWeight: selected ? FontWeight.bold : null,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        folderName,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
-
-/// A single expandable Department node in the Governance tree.
-///
-/// Tapping a Department selects it (updates the WorkflowService target) and
-/// expands/collapses its README, which is browse-only.
-class _GovernanceDepartmentNode extends StatefulWidget {
-  final RuntimeFolderService service;
-  final String name;
-
-  const _GovernanceDepartmentNode({required this.service, required this.name});
-
-  @override
-  State<_GovernanceDepartmentNode> createState() =>
-      _GovernanceDepartmentNodeState();
-}
-
-class _GovernanceDepartmentNodeState extends State<_GovernanceDepartmentNode> {
-  late bool _expanded = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final service = widget.service;
-    final selected = service.selectedDepartment == widget.name;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ListTile(
-          dense: true,
-          selected: selected,
-          selectedTileColor: theme.colorScheme.primaryContainer
-              .withValues(alpha: 0.4),
-          onTap: () {
-            service.selectDepartment(widget.name);
-            setState(() => _expanded = !_expanded);
-          },
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-          leading: Icon(
-            _expanded ? Icons.arrow_drop_down : Icons.arrow_right,
-            size: 16,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          title: Row(
-            children: [
-              Icon(
-                _expanded
-                    ? Icons.folder_open_outlined
-                    : Icons.folder_outlined,
-                size: 16,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  widget.name,
-                  style: theme.textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (_expanded)
-          Padding(
-            padding: const EdgeInsets.only(left: 12.0),
-            child: _GovernanceFileNode(
-              service: service,
-              path: '${service.rootPath}/${RuntimeFolderService.departmentsFolder}'
-                  '/${widget.name}/README.md',
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// A browse-only Markdown row inside a Department.
-class _GovernanceFileNode extends StatelessWidget {
-  final RuntimeFolderService service;
-  final String path;
-
-  const _GovernanceFileNode({required this.service, required this.path});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ListTile(
-      dense: true,
-      onTap: () => service.selectFile(File(path)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-      leading: const SizedBox(width: 16),
-      title: Row(
+    return Container(
+      width: _WorkspaceLayoutState._leftRailWidth,
+      color: theme.colorScheme.surfaceDim,
+      child: Column(
         children: [
-          Icon(
-            Icons.description_outlined,
-            size: 16,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              'README.md',
-              style: theme.textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
-            ),
+          IconButton(
+            onPressed: onExpand,
+            tooltip: 'Expand',
+            icon: const Icon(Icons.chevron_right, size: 18),
           ),
         ],
       ),
     );
   }
 }
+

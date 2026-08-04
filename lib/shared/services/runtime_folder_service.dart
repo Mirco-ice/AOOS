@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'runtime_settings_service.dart';
 
 /// A single entry in a locally browsed Runtime folder tree.
 class RuntimeFolderEntry {
@@ -197,11 +198,36 @@ class RuntimeFolderService extends ChangeNotifier {
       _selectedDepartment = null;
       _workspaceMode = WorkspaceMode.department;
       notifyListeners();
+      await RuntimeSettingsService.instance.save(path);
       return path;
     } catch (e) {
       debugPrint('[RuntimeFolderService] Folder picker error: $e');
       return null;
     }
+  }
+
+  /// Selects [path] as the Runtime root without the native folder picker.
+  ///
+  /// Used by the Native Runtime bootstrap to auto-select a Runtime on startup
+  /// (PR56). The selection is not persisted here; [activate] in the bootstrap
+  /// persists it after the Runtime is loaded and repaired.
+  void selectRuntime(String path) {
+    _rootPath = path;
+    _selectedFile = null;
+    _selectedDepartment = null;
+    _workspaceMode = WorkspaceMode.department;
+    notifyListeners();
+  }
+
+  /// Test-only: points the service at [path] without the native folder picker.
+  /// Lets widget tests drive a real Runtime fixture directly.
+  @visibleForTesting
+  void setRootForTest(String path) {
+    _rootPath = path;
+    _selectedFile = null;
+    _selectedDepartment = null;
+    _workspaceMode = WorkspaceMode.department;
+    notifyListeners();
   }
 
   /// Highlights a Markdown file in the Runtime Explorer.

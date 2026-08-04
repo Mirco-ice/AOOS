@@ -98,6 +98,8 @@ See [docs/GettingStarted.md](docs/GettingStarted.md) for prerequisites, installa
 
 ## Documentation
 
+- [docs/Engineering_Entry.md](docs/Engineering_Entry.md) — Engineering onboarding: overview, structure, workflow, rules, current stage
+- [docs/engineer/START_HERE.md](docs/engineer/START_HERE.md) — Engineer Runtime entry: start here, reading order, scope
 - [docs/Architecture.md](docs/Architecture.md) — Layered architecture, data flow, engineering rules
 - [docs/Runtime.md](docs/Runtime.md) — The Runtime: structure, ownership, and conventions
 - [docs/GettingStarted.md](docs/GettingStarted.md) — Install, build, and run

@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'ollama_adapter.dart';
 import 'runtime_loader.dart';
-import 'runtime_writer.dart';
+import 'runtime_write_service.dart';
 
 /// Execution bridge between the Workbench and the AgentAdapter.
 ///
@@ -222,7 +222,7 @@ class WorkflowService extends ChangeNotifier {
     );
   }
 
-  /// Saves the latest Agent result back to Runtime via [RuntimeWriter].
+  /// Saves the latest Agent result back to Runtime via [RuntimeWriteService].
   ///
   /// Only ever called from the Save button; execution never writes to Runtime
   /// automatically. A successful save clears the unsaved state.
@@ -231,7 +231,7 @@ class WorkflowService extends ChangeNotifier {
     final token = _runToken;
     _currentStage = 'Saving to Runtime';
     notifyListeners();
-    final savedPath = await RuntimeWriter().write(
+    final savedPath = await RuntimeWriteService.instance.writeReport(
       department: _currentDepartment,
       markdown: _markdown,
     );
