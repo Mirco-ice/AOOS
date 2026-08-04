@@ -29,7 +29,7 @@ class RuntimeService extends ChangeNotifier {
   final RuntimeSelectionService _selectionService;
 
   List<RuntimeEntry> _entries = [];
-  Map<String, List<RuntimeEntry>> _folderContents = {};
+  final Map<String, List<RuntimeEntry>> _folderContents = {};
   bool _isLoading = false;
   String? _error;
 
@@ -173,8 +173,8 @@ class RuntimeService extends ChangeNotifier {
       debugPrint('[RuntimeService] Saved file: $_openFilePath');
     } catch (e) {
       _error = 'Failed to save file: $e';
-      debugPrint('[RuntimeService] Error saving file: $_error');
       notifyListeners();
+      debugPrint('[RuntimeService] Error saving file: $_error');
     }
   }
 
@@ -190,10 +190,14 @@ class RuntimeService extends ChangeNotifier {
   // ---- Load filesystem entries + seed runtime objects ----
 
   Future<void> load() async {
+    _isLoading = true;
+    _error = null;
     await Future.wait([
       _loadFilesystem(),
       _manager.load(),
     ]);
+    _isLoading = false;
+    notifyListeners();
   }
 
   /// Reload everything.
@@ -237,6 +241,8 @@ class RuntimeService extends ChangeNotifier {
       });
 
       _entries = entries;
+
+      notifyListeners();
 
       // Pre-load contents of each top-level folder.
       _folderContents.clear();

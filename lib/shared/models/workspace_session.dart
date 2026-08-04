@@ -3,7 +3,7 @@ class _IdGenerator {
   static int _counter = 0;
   static String next() {
     _counter++;
-    return '${DateTime.now().millisecondsSinceEpoch}_${_counter}';
+    return '${DateTime.now().millisecondsSinceEpoch}_$_counter';
   }
 }
 

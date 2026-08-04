@@ -9,7 +9,8 @@ import '../services/model_service.dart';
 import '../services/ollama_adapter.dart';
 import '../services/runtime_folder_service.dart';
 import '../services/runtime_loader.dart';
-import '../services/runtime_writer.dart';
+import '../services/runtime_prompt_builder.dart';
+import '../services/runtime_write_service.dart';
 
 /// CENTER panel: Conversation Workspace (primary).
 /// The chairman communicates with the Agent here, like a chat interface.
@@ -23,15 +24,31 @@ import '../services/runtime_writer.dart';
 /// department (a Conversation tab); otherwise it follows the global
 /// RuntimeFolderService selection.
 class WorkspacePanel extends StatefulWidget {
-  const WorkspacePanel({super.key, this.department, this.onOpenDocument});
+  const WorkspacePanel({
+    super.key,
+    this.department,
+    this.onOpenDocument,
+    this.onReportSaved,
+    this.inputFocusNode,
+  });
 
   /// Pins this panel to a specific Department, ignoring global selection
   /// changes. Null means "follow the global selection".
   final String? department;
 
+  /// Optional focus node for the composer. The Department Inbox uses this to
+  /// bring focus back to the chat so a Running mission can be continued
+  /// (PR47 "Continue").
+  final FocusNode? inputFocusNode;
+
   /// Opens a saved report in a dedicated Document tab (double-click-like
   /// behaviour, driven by the report attachment's [Open] action).
   final ValueChanged<File>? onOpenDocument;
+
+  /// Called with the report file once a completed run has been saved back to
+  /// the Runtime. The Department Workspace uses this to enable "Submit Work
+  /// Report" (PR45).
+  final ValueChanged<File>? onReportSaved;
 
   @override
   State<WorkspacePanel> createState() => _WorkspacePanelState();
@@ -43,6 +60,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   final MockAgentAdapter _mockAgent = MockAgentAdapter();
   final OllamaAdapter _ollamaAdapter = OllamaAdapter();
   final RuntimeLoader _runtimeLoader = RuntimeLoader();
+  final RuntimePromptBuilder _promptBuilder = RuntimePromptBuilder();
 
   String? _selectedDepartment;
   bool _awaitingAgent = false;
@@ -116,14 +134,9 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     if (!mounted || run != _runToken) return;
 
     final messages = <Map<String, String>>[];
-    if (session.contextText.trim().isNotEmpty) {
-      messages.insert(0, {
-        'role': 'system',
-        'content': 'Current Runtime\n'
-            '-------------------\n'
-            '${session.contextText.trim()}\n'
-            '-------------------',
-      });
+    final systemPrompt = _promptBuilder.build(session);
+    if (systemPrompt.trim().isNotEmpty) {
+      messages.insert(0, {'role': 'system', 'content': systemPrompt});
     }
     messages.add({'role': 'user', 'content': task.isEmpty ? '(empty task)' : task});
 
@@ -141,7 +154,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
   }
 
   /// Freezes a completed run into the conversation history and saves the
-  /// report back to Runtime through the [RuntimeWriter].
+  /// report back to Runtime through the [RuntimeWriteService].
   ///
   /// The report file is resolved up front so the agent bubble can present the
   /// attachment card immediately; the background save writes to that exact
@@ -151,7 +164,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     required String markdown,
   }) {
     if (!mounted) return;
-    final report = RuntimeWriter().prepareReportFile(department);
+    final report = RuntimeWriteService.instance.prepareReportFile(department);
     final entry = _ConversationEntry.agent(markdown, reportFile: report);
     setState(() {
       _entries.add(entry);
@@ -174,11 +187,15 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
     required String markdown,
     required _ConversationEntry entry,
   }) async {
-    final result = await RuntimeWriter().write(
+    final result = await RuntimeWriteService.instance.writeReport(
       department: department,
       markdown: markdown,
       target: entry.reportFile,
     );
+    if (result != null) {
+      final saved = entry.reportFile;
+      if (saved != null) widget.onReportSaved?.call(saved);
+    }
     if (!mounted) return;
     setState(() {
       entry.reportStatus = result == null
@@ -360,6 +377,7 @@ class _WorkspacePanelState extends State<WorkspacePanel> {
               },
               child: TextField(
                 controller: _inputController,
+                focusNode: widget.inputFocusNode,
                 minLines: 1,
                 maxLines: 1,
                 onSubmitted: (_) => _handleExecute(),

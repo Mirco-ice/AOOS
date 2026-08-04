@@ -37,28 +37,52 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                     onPressed: () => ModelService.instance.refresh(),
                   ),
                 ),
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: models.selectedModel,
-                    isDense: true,
-                    borderRadius: BorderRadius.circular(8),
-                    hint: Text(
-                      LocalizationService.instance.t('model'),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    items: models.models.map((m) {
-                      return DropdownMenuItem(
-                        value: m,
-                        child: SizedBox(
-                          width: 160,
-                          child: Text(
-                            m,
-                            overflow: TextOverflow.ellipsis,
+                Tooltip(
+                  message: LocalizationService.instance.t('default_model'),
+                  child: Semantics(
+                    label: LocalizationService.instance.t('default_model'),
+                    container: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          LocalizationService.instance.t('default_model'),
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(width: 6),
+                        DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            key: const Key('global_model_selector'),
+                            value: models.selectedModel,
+                            isDense: true,
+                            borderRadius: BorderRadius.circular(8),
+                            hint: Text(
+                              LocalizationService.instance.t('model'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            items: models.models.map((m) {
+                              return DropdownMenuItem(
+                                value: m,
+                                child: SizedBox(
+                                  width: 160,
+                                  child: Text(
+                                    m,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (value) =>
+                                ModelService.instance.select(value),
                           ),
                         ),
-                      );
-                    }).toList(),
-                    onChanged: (value) => ModelService.instance.select(value),
+                      ],
+                    ),
                   ),
                 ),
               ],

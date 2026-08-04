@@ -57,4 +57,17 @@ class ModelService extends ChangeNotifier {
     _selectedModel = model;
     notifyListeners();
   }
+
+  /// Test-only: injects a fixed model list and selection so widget tests can
+  /// drive the selectors without a live Ollama server.
+  @visibleForTesting
+  void setModelsForTest(List<String> models, {String? selected}) {
+    _models = List.of(models);
+    if (selected != null && models.contains(selected)) {
+      _selectedModel = selected;
+    } else {
+      _selectedModel = models.isEmpty ? null : models.first;
+    }
+    notifyListeners();
+  }
 }

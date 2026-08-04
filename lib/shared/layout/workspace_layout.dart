@@ -11,6 +11,7 @@ import '../widgets/board_workspace.dart';
 import '../widgets/conversation_list_panel.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/custom_status_bar.dart';
+import '../widgets/department_workspace.dart';
 import '../widgets/runtime_explorer.dart';
 import '../widgets/runtime_preview_panel.dart';
 import '../widgets/runtime_properties_panel.dart';
@@ -311,10 +312,14 @@ class _WorkspaceLayoutState extends State<WorkspaceLayout> {
   Widget _buildTabContent(WorkspaceTabInfo tab) {
     switch (tab.kind) {
       case WorkspaceTabKind.board:
-        return const BoardWorkspace();
+        return BoardWorkspace(onOpenDepartment: _openConversation);
       case WorkspaceTabKind.conversation:
-        return WorkspacePanel(
-          department: tab.department,
+        final department = tab.department;
+        if (department == null || department.isEmpty) {
+          return WorkspacePanel(onOpenDocument: _openDocument);
+        }
+        return DepartmentWorkspace(
+          department: department,
           onOpenDocument: _openDocument,
         );
       case WorkspaceTabKind.document:

@@ -14,7 +14,12 @@ import 'conversation_bubble.dart';
 /// is summarized into a BOD (Board of Directors) draft, and only after
 /// approval is a Mission created. The Board never executes a mission directly.
 class BoardWorkspace extends StatefulWidget {
-  const BoardWorkspace({super.key});
+  /// Opens the conversation tab for [department] (PR53). Wired by
+  /// [WorkspaceLayout] to its tab controller; without it the Board can only
+  /// select a department, never navigate to its Workspace.
+  final ValueChanged<String> onOpenDepartment;
+
+  const BoardWorkspace({super.key, required this.onOpenDepartment});
 
   @override
   State<BoardWorkspace> createState() => _BoardWorkspaceState();
@@ -45,11 +50,18 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
   String? _missionDepartment;
   String _missionPriority = 'normal';
 
+  // Mission Assignment form (PR48): formal dispatch fields.
+  final TextEditingController _assignTitleController = TextEditingController();
+  final TextEditingController _assignDescriptionController =
+      TextEditingController();
+  String? _assignDepartment;
+
   // Mission Queue selection
   String? _selectedQueueMissionId;
 
   // Collapsible panel state
   bool _decisionsExpanded = true;
+  bool _assignmentExpanded = true;
   bool _queueExpanded = true;
   bool _statusExpanded = false;
 
@@ -62,6 +74,8 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
   @override
   void dispose() {
     _inputController.dispose();
+    _assignTitleController.dispose();
+    _assignDescriptionController.dispose();
     super.dispose();
   }
 
@@ -222,6 +236,41 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
     setState(() => _bodDraft = null);
   }
 
+  /// Creates a Mission directly from the Mission Assignment form (PR48):
+  /// Title, Department, Description. Wires only the existing
+  /// [MissionService.createMission]; the Department Inbox and the Board
+  /// Queue update on their own because both listen to the same service.
+  void _createMissionFromAssignment() {
+    final t = LocalizationService.instance.t;
+    final title = _assignTitleController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t('enter_mission_title'))),
+      );
+      return;
+    }
+    final department = _assignDepartment;
+    if (department == null || department.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t('select_department_for_mission'))),
+      );
+      return;
+    }
+    MissionService.instance.createMission(
+      title: title,
+      description: _assignDescriptionController.text.trim(),
+      department: department,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(t('mission_created'))),
+    );
+    setState(() {
+      _assignTitleController.clear();
+      _assignDescriptionController.clear();
+      _assignDepartment = null;
+    });
+  }
+
   String _statusLabel(MissionStatus status) =>
       LocalizationService.instance.t('status_${status.name}');
 
@@ -246,29 +295,49 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
               _BoardHeader(theme: theme),
               const Divider(height: 1),
               // Primary UI: the Board Conversation expands to fill the space.
-              Expanded(child: _conversationSection(theme)),
+              Expanded(flex: 3, child: _conversationSection(theme)),
               const Divider(height: 1),
-              _BoardCollapsibleSection(
-                title: t('board_decisions'),
-                expanded: _decisionsExpanded,
-                onToggle: () =>
-                    setState(() => _decisionsExpanded = !_decisionsExpanded),
-                child: _decisionsBody(theme, t),
-              ),
-              const Divider(height: 1),
-              _BoardCollapsibleSection(
-                title: t('mission_queue'),
-                expanded: _queueExpanded,
-                onToggle: () => setState(() => _queueExpanded = !_queueExpanded),
-                child: _queueBody(theme, t, missions),
-              ),
-              const Divider(height: 1),
-              _BoardCollapsibleSection(
-                title: t('board_status'),
-                expanded: _statusExpanded,
-                onToggle: () =>
-                    setState(() => _statusExpanded = !_statusExpanded),
-                child: _statusBody(theme, t, latest),
+              // Secondary UI: collapsible panels. Scrollable so the Board
+              // never overflows on short windows.
+              Flexible(
+                flex: 2,
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _BoardCollapsibleSection(
+                        title: t('board_decisions'),
+                        expanded: _decisionsExpanded,
+                        onToggle: () => setState(
+                            () => _decisionsExpanded = !_decisionsExpanded),
+                        child: _decisionsBody(theme, t),
+                      ),
+                      const Divider(height: 1),
+                      _BoardCollapsibleSection(
+                        title: t('mission_creation'),
+                        expanded: _assignmentExpanded,
+                        onToggle: () => setState(
+                            () => _assignmentExpanded = !_assignmentExpanded),
+                        child: _assignmentBody(theme, t),
+                      ),
+                      const Divider(height: 1),
+                      _BoardCollapsibleSection(
+                        title: t('mission_queue'),
+                        expanded: _queueExpanded,
+                        onToggle: () => setState(
+                            () => _queueExpanded = !_queueExpanded),
+                        child: _queueBody(theme, t, missions),
+                      ),
+                      const Divider(height: 1),
+                      _BoardCollapsibleSection(
+                        title: t('board_status'),
+                        expanded: _statusExpanded,
+                        onToggle: () => setState(
+                            () => _statusExpanded = !_statusExpanded),
+                        child: _statusBody(theme, t, latest),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -304,25 +373,50 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
               ),
               const SizedBox(width: 12),
               Flexible(
-                child: DropdownButton<String>(
-                  value: _models.contains(_selectedModel)
-                      ? _selectedModel
-                      : null,
-                  hint: Text(
-                    _models.isEmpty ? t('no_local_models') : t('model'),
-                    overflow: TextOverflow.ellipsis,
+                child: Tooltip(
+                  message: t('conversation_model'),
+                  child: Semantics(
+                    label: t('conversation_model'),
+                    container: true,
+                    child: Row(
+                      children: [
+                        Text(
+                          t('conversation_model'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: DropdownButton<String>(
+                            key: const Key('conversation_model_selector'),
+                            value: _models.contains(_selectedModel)
+                                ? _selectedModel
+                                : null,
+                            hint: Text(
+                              _models.isEmpty
+                                  ? t('no_local_models')
+                                  : t('model'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            isExpanded: true,
+                            isDense: true,
+                            items: _models.map((m) {
+                              return DropdownMenuItem(
+                                value: m,
+                                child: Text(m, overflow: TextOverflow.ellipsis),
+                              );
+                            }).toList(),
+                            onChanged: _models.isEmpty
+                                ? null
+                                : (value) => setState(
+                                    () => _selectedModel = value),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  isExpanded: true,
-                  isDense: true,
-                  items: _models.map((m) {
-                    return DropdownMenuItem(
-                      value: m,
-                      child: Text(m, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
-                  onChanged: _models.isEmpty
-                      ? null
-                      : (value) => setState(() => _selectedModel = value),
                 ),
               ),
             ],
@@ -559,6 +653,72 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
     );
   }
 
+  /// Mission Assignment (PR48): a formal dispatch form. Title, Department and
+  /// Description; creating a Mission wires only [MissionService.createMission].
+  /// The Mission joins the Board Queue and the Department Inbox immediately
+  /// because both listen to the same service.
+  Widget _assignmentBody(ThemeData theme, String Function(String) t) {
+    final departments = RuntimeFolderService.instance.departments;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 260),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('board_assign_title'),
+              controller: _assignTitleController,
+              maxLength: 80,
+              decoration: InputDecoration(
+                labelText: t('mission_title'),
+                hintText: t('enter_mission_title'),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _LabeledDropdown(
+              key: const Key('board_assign_department'),
+              label: t('department'),
+              value: departments.contains(_assignDepartment)
+                  ? _assignDepartment
+                  : null,
+              hint: t('select'),
+              items: departments
+                  .map((d) => DropdownMenuItem(
+                        value: d,
+                        child: Text(d, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (value) => setState(() => _assignDepartment = value),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('board_assign_description'),
+              controller: _assignDescriptionController,
+              maxLines: 3,
+              maxLength: 400,
+              decoration: InputDecoration(
+                labelText: t('mission_description'),
+                border: const OutlineInputBorder(),
+                isDense: true,
+                alignLabelWithHint: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: _createMissionFromAssignment,
+              icon: const Icon(Icons.send_outlined, size: 18),
+              label: Text(t('create_mission')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Mission Queue: existing missions grouped by status. Selecting one shows
   /// its Mission ID, Department, Status and Report Path. No Reassign, no
   /// Cancel, no placeholders.
@@ -634,6 +794,10 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
     String Function(String) t,
     Mission mission,
   ) {
+    // PR53: navigate to the Department Workspace the same way the sidebar
+    // headers do — select the department, then open its conversation tab.
+    final hasDepartment = mission.department.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -644,6 +808,19 @@ class _BoardWorkspaceState extends State<BoardWorkspace> {
         _InfoRow(label: t('status'), value: _statusLabel(mission.status)),
         if (mission.reportPath.isNotEmpty)
           _InfoRow(label: t('report_path'), value: mission.reportPath),
+        if (hasDepartment)
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                RuntimeFolderService.instance
+                    .selectDepartment(mission.department);
+                widget.onOpenDepartment(mission.department);
+              },
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: Text('Open ${mission.department} Workspace'),
+            ),
+          ),
         if (mission.status == MissionStatus.review)
           Padding(
             padding: const EdgeInsets.only(top: 8.0),
@@ -793,25 +970,28 @@ class _QueueMissionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListTile(
-      dense: true,
-      selected: selected,
-      selectedTileColor: theme.colorScheme.primaryContainer
-          .withValues(alpha: 0.4),
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
-      leading: const SizedBox(width: 8),
-      title: Text(
-        '${mission.id} · ${mission.title}',
-        style: theme.textTheme.bodySmall,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        mission.department,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        dense: true,
+        selected: selected,
+        selectedTileColor: theme.colorScheme.primaryContainer
+            .withValues(alpha: 0.4),
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
+        leading: const SizedBox(width: 8),
+        title: Text(
+          '${mission.id} · ${mission.title}',
+          style: theme.textTheme.bodySmall,
+          overflow: TextOverflow.ellipsis,
         ),
-        overflow: TextOverflow.ellipsis,
+        subtitle: Text(
+          mission.department,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }
@@ -826,6 +1006,7 @@ class _LabeledDropdown extends StatelessWidget {
   final ValueChanged<String?> onChanged;
 
   const _LabeledDropdown({
+    super.key,
     required this.label,
     required this.value,
     required this.hint,

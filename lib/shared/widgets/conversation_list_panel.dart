@@ -213,6 +213,11 @@ class ConversationListPanel extends StatelessWidget {
                           _GroupHeader(
                             glyph: _departmentGlyph(name),
                             title: name,
+                            onTap: () {
+                              RuntimeFolderService.instance
+                                  .selectDepartment(name);
+                              onOpenConversation(name);
+                            },
                           ),
                           if (name == RuntimeFolderService.instance
                                   .selectedDepartment &&
@@ -240,17 +245,23 @@ class ConversationListPanel extends StatelessWidget {
   }
 }
 
-/// A department group header.
+/// A department group header. When [onTap] is set the whole header is a
+/// tappable row that opens the Department Workspace (PR41).
 class _GroupHeader extends StatelessWidget {
   final String glyph;
   final String title;
+  final VoidCallback? onTap;
 
-  const _GroupHeader({required this.glyph, required this.title});
+  const _GroupHeader({
+    required this.glyph,
+    required this.title,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
       child: Text(
         '$glyph  $title',
@@ -260,6 +271,8 @@ class _GroupHeader extends StatelessWidget {
         ),
       ),
     );
+    if (onTap == null) return content;
+    return InkWell(onTap: onTap, child: content);
   }
 }
 

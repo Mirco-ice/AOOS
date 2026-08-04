@@ -31,9 +31,14 @@
   "department_name": "部門名稱",
   "dept_name_hint": "例如：產品部",
   "department": "部門",
+  "department_workspace": "部門工作區",
+  "workspace_entry": "工作區入口",
+  "no_workspace_entry": "尚無工作區入口文件。",
   "select": "選擇",
   "no_local_models": "沒有本機模型",
   "model": "模型",
+  "default_model": "預設模型",
+  "conversation_model": "對話模型",
   "current_mission": "目前任務",
   "assign_to": "指派給",
   "mission": "任務",
@@ -44,6 +49,8 @@
   "accept_mission": "接受任務",
   "running_prompt": "執行中 — 按執行以處理此任務。",
   "saved_awaiting_review": "已儲存。等待董事會審核。",
+  "submit_work_report": "提交工作報告",
+  "produce_report_first": "請先執行任務以產生報告。",
   "no_mission_board": "尚無任務。描述任務並按執行以建立。",
   "no_mission_department": "此部門尚未指派任務。",
   "runtime_boot_log": "執行期開機日誌",
@@ -186,5 +193,8 @@
   "object_type": "物件類型",
   "object_id": "物件編號",
   "object_related": "關聯",
-  "object_relations": "關係"
+  "object_relations": "關係",
+  "department_inbox": "部門收件匣",
+  "continue_mission": "繼續",
+  "no_entry_document": "尚未找到工作區入口文件。"
 }

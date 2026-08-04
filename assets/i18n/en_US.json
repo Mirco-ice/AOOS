@@ -31,9 +31,14 @@
   "department_name": "Department name",
   "dept_name_hint": "e.g. Product",
   "department": "Department",
+  "department_workspace": "Department Workspace",
+  "workspace_entry": "Workspace Entry",
+  "no_workspace_entry": "No workspace entry file yet.",
   "select": "Select",
   "no_local_models": "No local models",
   "model": "Model",
+  "default_model": "Default Model",
+  "conversation_model": "Conversation Model",
   "current_mission": "Current Mission",
   "assign_to": "Assign to",
   "mission": "Mission",
@@ -44,6 +49,10 @@
   "accept_mission": "Accept Mission",
   "running_prompt": "Running — press Execute to work on this mission.",
   "saved_awaiting_review": "Saved. Awaiting Board review.",
+  "submit_work_report": "Submit Work Report",
+  "produce_report_first": "Run a task to produce a report first.",
+  "department_inbox": "Department Inbox",
+  "continue_mission": "Continue",
   "no_mission_board": "No mission yet. Describe one and press Execute to create it.",
   "no_mission_department": "No mission assigned to this department.",
   "runtime_boot_log": "Runtime Boot Log",
@@ -186,5 +195,6 @@
   "object_type": "Object Type",
   "object_id": "Object ID",
   "object_related": "Related",
-  "object_relations": "Relations"
+  "object_relations": "Relations",
+  "no_entry_document": "No workspace entry document found"
 }

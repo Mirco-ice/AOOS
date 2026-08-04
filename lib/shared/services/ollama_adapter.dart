@@ -62,13 +62,18 @@ class OllamaAdapter implements AgentAdapter {
     required void Function(String message) onStream,
     required void Function(String markdown) onCompleted,
   }) {
+    // PR55: the caller (Workbench) already boots the Department Runtime and
+    // supplies the system prompt built from START_HERE + README + Department
+    // profile. Never shadow it with a generic template.
+    final hasSystem = conversation.any((m) => m['role'] == 'system');
     final messages = <Map<String, dynamic>>[
-      {
-        'role': 'system',
-        'content': 'You are the AOOS Agent working for department '
-            '"$department". Answer the dispatched task and produce a '
-            'concise Markdown report.',
-      },
+      if (!hasSystem)
+        {
+          'role': 'system',
+          'content': 'You are the AOOS Agent working for department '
+              '"$department". Answer the dispatched task and produce a '
+              'concise Markdown report.',
+        },
       ...conversation,
     ];
     return _sendMessages(
